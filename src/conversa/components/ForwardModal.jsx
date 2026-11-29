@@ -1,6 +1,9 @@
 import "./forwardModal.css";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
+import { campoDoComposer, isPonteiroFino } from "../../atendimento/useDialogFocus";
+import { devolverFocoSeSolto } from "../../atendimento/devolverFocoSeSolto";
 import { FORWARD_DEST_MAX } from "../conversaConstants";
 import { safeString } from "../utils/conversaViewHelpers";
 import { Avatar, DestRow } from "./DestRow";
@@ -35,6 +38,40 @@ export default function ForwardModal({
   onToggleForwardClienteSelect,
   onConfirmForwardToSelected,
 }) {
+  const aberto = Boolean(open && forwardMsgs?.length);
+
+  /*
+   * Celular: o "voltar" fecha o Encaminhar, não a conversa (R6-02). Aberto por cima da seleção,
+   * o 1.º voltar fecha só este modal e o 2.º sai da seleção. Encaminhado com sucesso, o modal
+   * e a seleção fecham no mesmo commit e o hook consome as duas entradas num history.go só.
+   */
+  useMobileOverlayBack(aberto, onClose, "forward");
+
+  /* Teclado do celular não sobe sozinho por cima da lista de destinos: o campo só ganha foco
+     automático com ponteiro fino (no toque, o atendente toca na busca se quiser). */
+  const [focarBusca] = useState(() => isPonteiroFino());
+
+  /*
+   * Fechou (X, Esc, fora, encaminhado): o foco estava aqui dentro e cairia no <body> (A1-04).
+   * Ponteiro fino: volta a quem abriu (o "Encaminhar" da barra de seleção) se ainda existe;
+   * senão ao composer. No toque não faz nada. Quem abriu é lido no RENDER da abertura: no
+   * efeito já seria o próprio campo de busca (o autoFocus foca antes dos efeitos).
+   */
+  const openerRef = useRef(null);
+  const abertoAntesRef = useRef(false);
+  if (aberto && !abertoAntesRef.current && typeof document !== "undefined") {
+    openerRef.current = document.activeElement;
+  }
+  abertoAntesRef.current = aberto;
+  useEffect(() => {
+    if (!aberto) return undefined;
+    return () => {
+      const opener = openerRef.current;
+      openerRef.current = null;
+      devolverFocoSeSolto(() => [opener, campoDoComposer()]);
+    };
+  }, [aberto]);
+
   const selConversaSet = useMemo(
     () => new Set((forwardSelectedConversaIds || []).map(String)),
     [forwardSelectedConversaIds]
@@ -92,7 +129,7 @@ export default function ForwardModal({
             <div className="wa-modal-title">Encaminhar mensagem para</div>
             <div className="wa-forwardHeadCounter" aria-live="polite">
               {totalSel > 0
-                ? `${totalSel} de ${FORWARD_DEST_MAX} selecionado(s)`
+                ? `${totalSel} de ${FORWARD_DEST_MAX} ${totalSel === 1 ? "selecionado" : "selecionados"}`
                 : `Escolha até ${FORWARD_DEST_MAX} destinos`}
             </div>
           </div>
@@ -122,7 +159,7 @@ export default function ForwardModal({
               onChange={(e) => onForwardQueryChange?.(e.target.value)}
               placeholder="Pesquisar nome ou telefone…"
               aria-label="Pesquisar contato"
-              autoFocus
+              autoFocus={focarBusca}
             />
           </div>
 
@@ -297,7 +334,7 @@ export default function ForwardModal({
             className="wa-fwdSendFab"
             onClick={onConfirmForwardToSelected}
             disabled={forwardSending}
-            aria-label={`Encaminhar para ${totalSel} destino(s)`}
+            aria-label={`Encaminhar para ${totalSel} ${totalSel === 1 ? "destino" : "destinos"}`}
             title="Encaminhar"
           >
             <IconForward />

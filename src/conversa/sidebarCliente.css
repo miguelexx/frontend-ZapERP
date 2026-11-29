@@ -1157,3 +1157,24 @@
 [data-theme="dark"] .wa-sideCliente-input:disabled {
   background: rgba(255, 255, 255, 0.03) !important;
 }
+
+/* Corpo do ConfirmDialog de "Excluir contato" / "Sair do grupo" (A3-03, 27/11/2026).
+   O diálogo vai para o <body>: sem escopo em .wa-sideCliente. Cores vêm dos tokens --ds-*,
+   que já trocam no tema escuro. */
+.wa-sideCliente-confirmLead,
+.wa-sideCliente-confirmText {
+  margin: 0;
+}
+
+.wa-sideCliente-confirmLead {
+  color: var(--ds-text-primary);
+}
+
+.wa-sideCliente-confirmLead strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wa-sideCliente-confirmLead + .wa-sideCliente-confirmText {
+  margin-top: var(--ds-space-2, 8px);
+}

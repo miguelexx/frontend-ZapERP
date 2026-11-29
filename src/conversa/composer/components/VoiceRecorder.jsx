@@ -30,12 +30,14 @@ export default function VoiceRecorder({ open, seconds, interrupted = false, prep
             {Math.floor(safeSeconds / 60)}:{(safeSeconds % 60).toString().padStart(2, "0")}
           </span>
         </div>
+        {/* A3-08 (27/11/2026): gravando, dizia "Toque para enviar" também no desktop (mouse).
+            O botão verde ao lado já diz como enviar; o texto agora diz o estado. */}
         <span className="wa-recording-hint" role={interrupted ? "status" : undefined}>
           {interrupted
             ? preparing
               ? "Interrompida · salvando…"
               : "Interrompida · enviar?"
-            : "Toque para enviar"}
+            : "Gravando…"}
         </span>
         <button
           type="button"

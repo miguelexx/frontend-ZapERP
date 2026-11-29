@@ -387,6 +387,14 @@ export function useAttachmentPicker({
       const wrapper = menuRef.current;
       const panel = menuPanelRef.current;
       if ((wrapper && wrapper.contains(event.target)) || (panel && panel.contains(event.target))) return;
+      /*
+       * Toque no fundo escurecido do menu (portal no celular): quem fecha é o CLIQUE do próprio
+       * fundo. Fechar já no touchstart/mousedown tirava o pointer-events do fundo antes do
+       * clique, e o clique do mesmo toque caía no que estava por baixo (a seta do cabeçalho
+       * fechava a conversa; uma foto abria o visualizador). O AttachmentMenu também barra o
+       * touchstart do fundo — esta é a segunda trava, que cobre o mousedown.
+       */
+      if (event.target?.closest?.(".wa-attachBackdrop")) return;
       setMenuOpen(false);
     };
     document.addEventListener("mousedown", onDocumentPointer);

@@ -8,6 +8,7 @@ import { useNotificationStore } from "../notifications/notificationStore"
 // limpar, e o no-op e' a resposta correta.
 import { executarLimpezaDeSessao } from "../runtime/sessionRuntime.js"
 import { HTTP_TIMEOUT_DEFAULT_MS, resolveRequestTimeoutMs } from "./httpTimeouts"
+import { apiServerMessage } from "../utils/friendlyApiError"
 
 const baseURL = getApiBaseUrl()
 
@@ -161,13 +162,14 @@ api.interceptors.response.use(
         show({
           type: "error",
           title: "Acesso restrito",
-          message: err?.response?.data?.error || "Você não tem permissão para acessar este recurso.",
+          // Só texto legível do servidor; erro de banco/stack/HTML nunca chega ao aviso (29/11/2026).
+          message: apiServerMessage(err) || "Você não tem permissão para acessar este recurso.",
         })
       } else if (status >= 500) {
         if (err?.config?.skipGlobal500Toast === true) {
           return Promise.reject(err)
         }
-        show({ type: "error", title: "Erro no servidor", message: err?.response?.data?.error || "Tente novamente em instantes." })
+        show({ type: "error", title: "Erro no servidor", message: apiServerMessage(err) || "Tente novamente em instantes." })
       } else if (status === 429) {
         show({ type: "warning", title: "Muitas requisições", message: "Aguarde um momento antes de tentar de novo." })
       } else if (isTimeoutError(err)) {

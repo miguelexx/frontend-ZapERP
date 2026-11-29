@@ -63,7 +63,16 @@ export function buildEscapeEntries(state, actions) {
     { name: "clienteSide", active: !!state.showClienteSide, run: actions.closeClienteSide },
     { name: "timeline", active: !!state.showTimeline, run: actions.closeTimeline },
     { name: "tags", active: !!state.tagsOpen, run: actions.closeTags },
-    { name: "forwardOrSelect", active: !!(state.forwardOpen || state.selectMode), run: actions.dismissSelectionOverlay },
+    /*
+     * Encaminhar aberto SOBRE a seleção: o Esc fecha só o modal (como o X dele e o Voltar do
+     * celular) — a seleção continua e o próximo Esc sai dela (29/11/2026). Sem `closeForward`
+     * (chamador antigo) cai no comportamento anterior, que fecha os dois de uma vez.
+     */
+    {
+      name: "forwardOrSelect",
+      active: !!(state.forwardOpen || state.selectMode),
+      run: state.forwardOpen && actions.closeForward ? actions.closeForward : actions.dismissSelectionOverlay,
+    },
     { name: "edit", active: !!state.editingMessage, run: actions.clearEdit },
     { name: "reply", active: !!state.replyTo, run: actions.clearReply },
     { name: "messageSearch", active: !!state.messageSearchOpen, run: actions.closeMessageSearch },

@@ -9,6 +9,8 @@ import { marcarLidaModoSimplesChat } from "../conversaService";
 import { carregarMensagensAntigasContato } from "../../chats/chatService";
 import { useConversaStore } from "../conversaStore";
 import { useChatStore } from "../../chats/chatsStore";
+// A3-02: toast de erro nunca mostra o texto cru do axios ("Network Error", "timeout of …").
+import { friendlyErrorMessage } from "../../utils/friendlyApiError";
 
 /**
  * "3 mensagens importadas, 1 atualizada e 2 carregadas na conversa." — só as partes > 0, plural
@@ -108,7 +110,7 @@ export function useConversationThreadActions({
       showToast({
         type: "error",
         title: "Não foi possível marcar como lida",
-        message: e?.response?.data?.error || e?.message || "Tente novamente.",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
     } finally {
       setMarcarLidaModoSimplesBusy(false);
@@ -143,7 +145,7 @@ export function useConversationThreadActions({
       showToast({
         type: "error",
         title: "Não foi possível puxar a conversa",
-        message: e?.response?.data?.error || e?.message || "Tente novamente.",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
     } finally {
       setPuxarNovamenteBusy(false);
@@ -197,8 +199,8 @@ export function useConversationThreadActions({
     } catch (e) {
       showToast({
         type: "error",
-        title: "Erro ao assumir",
-        message: e?.response?.data?.error || e?.message || "Tente novamente.",
+        title: "Não foi possível assumir a conversa",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
     } finally {
       setAssumeEmptyBusy(false);
@@ -219,8 +221,8 @@ export function useConversationThreadActions({
     } catch (e) {
       showToast({
         type: "error",
-        title: "Erro ao reabrir",
-        message: e?.response?.data?.error || e?.message || "Tente novamente.",
+        title: "Não foi possível reabrir a conversa",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
     } finally {
       setReopenClosedBusy(false);
@@ -252,7 +254,7 @@ export function useConversationThreadActions({
       showToast({
         type: "error",
         title: "Não foi possível carregar o histórico",
-        message: e?.response?.data?.error || e?.message || "Tente novamente.",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
     } finally {
       setOldContactSyncBusy(false);

@@ -44,22 +44,13 @@ function matizDaSemente(semente) {
 /**
  * Motivo da recusa de mídia local sem repetir a frase do aviso (27/11/2026). Alguns motivos já
  * começam por "Não foi possível enviar" (fila offline: "…o arquivo salvo offline."; fallback do
- * classificador: "Não foi possível enviar.") — com o "Tentar novamente", cujo aviso diz a mesma
- * frase, a bolha mostrava a frase duas vezes. `resto` = o que sobra de motivo próprio:
- * "…enviar: arquivo grande" → "Arquivo grande"; "…enviar o arquivo salvo offline." → "".
+ * classificador: "Não foi possível enviar.") — `repete` diz isso, e a bolha usa o motivo inteiro
+ * em vez de prefixar a frase de novo ("Não foi possível enviar: Não foi possível enviar…").
  */
-const FRASE_FALHA_ENVIO = /^n[ãa]o foi poss[íi]vel enviar\b[\s:.,;—–-]*/i;
+const FRASE_FALHA_ENVIO = /^n[ãa]o foi poss[íi]vel enviar\b/i;
 function motivoDaFalhaLocal(msg) {
   const motivo = String(msg?.erro_mensagem || "").trim();
-  const m = FRASE_FALHA_ENVIO.exec(motivo);
-  if (!m) return { motivo, repete: false, resto: motivo };
-  const resto = motivo.slice(m[0].length).trim();
-  const temMotivoProprio = /[:;—–-]/.test(m[0]) && resto;
-  return {
-    motivo,
-    repete: true,
-    resto: temMotivoProprio ? resto.charAt(0).toUpperCase() + resto.slice(1) : "",
-  };
+  return { motivo, repete: FRASE_FALHA_ENVIO.test(motivo) };
 }
 
 /**
@@ -212,19 +203,28 @@ const Bubble = memo(function Bubble({
     return { color: `color-mix(in oklch, oklch(58% 0.15 ${hue}) 65%, var(--wa-text, #111b21))` };
   }, [remetenteSemente]);
   const retry = useMediaRetry(msg, classified, { onReenviarFalha, onReenviarAudio });
-  /* Recusa de mídia local (27/11/2026): com o "Tentar novamente" na bolha, o aviso dele já diz
-     "Não foi possível enviar" — esta linha fica só com o motivo, sem repetir a frase. Sem botão
-     de reenvio, continua a frase completa. */
+  /* Recusa de mídia local (27/11/2026, R1-06): UMA linha, "Não foi possível enviar: {motivo}",
+     e o "Tentar novamente" logo abaixo. Com o botão na bolha a frase vai como aviso do próprio
+     MessageRetry (`hint`) e o parágrafo separado some — antes eram o motivo e, embaixo, a frase
+     genérica, lidos na ordem invertida. Motivo que já começa pela frase ("Não foi possível enviar
+     o arquivo salvo offline.") vai inteiro, sem repetir. Sem botão de reenvio, o parágrafo fica. */
   const localFailureText = localMediaFailureText(msg);
   const retryMostraAviso = retry.canShowRetry && !isAudioOrVoice && !temIdDoProvedor(msg);
   const falhaLocal = localFailureText ? motivoDaFalhaLocal(msg) : null;
-  const localFailureLine = !falhaLocal
+  const localFailureSentence = !falhaLocal
     ? ""
-    : retryMostraAviso
-      ? falhaLocal.resto
-      : falhaLocal.repete
-        ? falhaLocal.motivo
-        : localFailureText;
+    : falhaLocal.repete
+      ? falhaLocal.motivo
+      : localFailureText;
+  const retryHint = retryMostraAviso ? localFailureSentence.trim().replace(/[.]$/, "") : "";
+  /* Áudio com player: o mesmo aviso de UMA linha, desenhado pelo MessageRetry (variant="audio")
+     ACIMA do botão — antes o motivo ficava embaixo de "Tentar novamente" (29/11/2026). Sem
+     player (cai no fallback de texto) o parágrafo de sempre continua. */
+  const audioRetryHint =
+    isAudioOrVoice && (mediaUrl || audioTemPlayer) && retry.canShowRetry && !temIdDoProvedor(msg)
+      ? localFailureSentence.trim().replace(/[.]$/, "")
+      : "";
+  const localFailureLine = retryMostraAviso || audioRetryHint ? "" : localFailureSentence;
   // Mídia recebida cuja cópia p/ /uploads não chegou pelo socket se cura sozinha (sem F5).
   useInboundMediaAutoHeal(msg, out, isImg || isSticker || isVideo || isAudioOrVoice || isFile);
   const showMenuButton = !selectMode;
@@ -526,6 +526,7 @@ const Bubble = memo(function Bubble({
     handleMediaPointerUp,
     handleMediaClick,
     retry,
+    audioRetryHint,
     offlineAudioDisponivel: !!offlineAudioUrl,
     estaOffline: !online,
   };
@@ -722,6 +723,7 @@ const Bubble = memo(function Bubble({
               onRetry={retry.onRetry}
               payload={buildRetryPayload(msg, retry)}
               aceitoPeloProvedor={temIdDoProvedor(msg)}
+              hint={retryHint}
             />
           ) : null}
         </div>

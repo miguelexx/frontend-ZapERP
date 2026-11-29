@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { friendlyErrorMessage } from "../../utils/friendlyApiError";
 import {
   addGrupoParticipante,
   approveGrupoSolicitacao,
@@ -42,8 +43,8 @@ export function useGroupWhatsapp({ open, conversaId, showToast }) {
     } catch (e) {
       if (reqId !== loadSeqRef.current) return;
       setGrupo(null);
-      const msg = e?.response?.data?.error || e?.message;
-      showToast?.({ type: "error", title: "Grupo", message: msg || "Não foi possível carregar os dados do grupo." });
+      // Nunca "Network Error"/texto de banco no aviso (29/11/2026).
+      showToast?.({ type: "error", title: "Grupo", message: friendlyErrorMessage(e, "Não foi possível carregar os dados do grupo.") });
     } finally {
       if (reqId === loadSeqRef.current) setLoading(false);
     }
@@ -68,8 +69,7 @@ export function useGroupWhatsapp({ open, conversaId, showToast }) {
       await load(true);
       return data;
     } catch (e) {
-      const msg = e?.response?.data?.error || e?.message;
-      showToast?.({ type: "error", title: "Grupo", message: msg || "Não foi possível concluir a ação." });
+      showToast?.({ type: "error", title: "Grupo", message: friendlyErrorMessage(e, "Não foi possível concluir a ação.") });
       return null;
     } finally {
       setBusy("");
@@ -96,7 +96,7 @@ export function useGroupWhatsapp({ open, conversaId, showToast }) {
         setInvite(data);
         return data;
       } catch (e) {
-        showToast?.({ type: "error", title: "Convite", message: e?.response?.data?.error || e?.message });
+        showToast?.({ type: "error", title: "Convite", message: friendlyErrorMessage(e, "Não foi possível obter o link de convite.") });
         return null;
       }
     },
@@ -133,7 +133,7 @@ export function useGroupWhatsapp({ open, conversaId, showToast }) {
         const data = await enfileirarParticipantesGrupo(conversaId, phones);
         return data;
       } catch (e) {
-        showToast?.({ type: "error", title: "Grupo", message: e?.response?.data?.error || e?.message || "Não foi possível enfileirar." });
+        showToast?.({ type: "error", title: "Grupo", message: friendlyErrorMessage(e, "Não foi possível enfileirar.") });
         return null;
       }
     },
@@ -160,13 +160,13 @@ export function useGroupWhatsapp({ open, conversaId, showToast }) {
         });
         return d;
       } catch (e) {
-        showToast?.({ type: "error", title: "Convite do grupo", message: e?.response?.data?.error || e?.message || "Falha ao enviar convite." });
+        showToast?.({ type: "error", title: "Convite do grupo", message: friendlyErrorMessage(e, "Não foi possível enviar o convite.") });
         return null;
       }
     },
     cancelFila: async (opId) => {
       try { await cancelarFilaGrupo(conversaId, opId); showToast?.({ type: "success", title: "Grupo", message: "Adição cancelada." }); return true; }
-      catch (e) { showToast?.({ type: "error", title: "Grupo", message: e?.response?.data?.error || e?.message }); return false; }
+      catch (e) { showToast?.({ type: "error", title: "Grupo", message: friendlyErrorMessage(e, "Não foi possível cancelar a adição.") }); return false; }
     },
   };
 }

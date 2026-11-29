@@ -1,4 +1,5 @@
-import { memo } from "react";
+import { memo, useEffect, useRef } from "react";
+import { devolverFocoSeSolto } from "../../atendimento/devolverFocoSeSolto";
 import { IconClose, IconForward } from "../conversaViewIcons";
 import { IconTrash, IconCopy } from "@tabler/icons-react";
 
@@ -19,6 +20,23 @@ function ConversaSelectionBar({
   onDelete,
   onCopy,
 }) {
+  const deleteBtnRef = useRef(null);
+  const closeBtnRef = useRef(null);
+
+  /*
+   * Apagar em lote com falha parcial: a seleção continua, mas a lixeira ficou desabilitada
+   * durante o envio e o foco caiu no <body> (A1-04). Ao terminar, ponteiro fino: o foco volta
+   * à lixeira (para tentar de novo) ou ao "Cancelar seleção". Sucesso total sai da seleção, e
+   * quem devolve o foco é o useConversationSelection (ao composer).
+   */
+  const deleteBusyAntesRef = useRef(deleteBusy);
+  useEffect(() => {
+    const estava = deleteBusyAntesRef.current;
+    deleteBusyAntesRef.current = deleteBusy;
+    if (!open || deleteBusy || !estava) return undefined;
+    return devolverFocoSeSolto(() => [deleteBtnRef.current, closeBtnRef.current]);
+  }, [open, deleteBusy]);
+
   if (!open) return null;
 
   const hasSelection = selectedCount > 0;
@@ -35,6 +53,7 @@ function ConversaSelectionBar({
     >
       <div className="wa-selectBar-left">
         <button
+          ref={closeBtnRef}
           type="button"
           className="wa-selectBar-iconBtn wa-selectBar-close"
           onClick={onDismiss}
@@ -64,6 +83,7 @@ function ConversaSelectionBar({
         ) : null}
         {!forwardSelectIntent ? (
           <button
+            ref={deleteBtnRef}
             type="button"
             className="wa-selectBar-iconBtn wa-selectBar-iconBtn--danger"
             onClick={onDelete}

@@ -121,6 +121,14 @@
   user-select: none;
 }
 
+/* Nome sem letras (só telefone): boneco genérico no lugar das iniciais, ~55% do círculo. */
+.wa-mv-avatarIcon {
+  width: 55%;
+  height: 55%;
+  opacity: 0.9;
+  flex: none;
+}
+
 .wa-mv-whoText {
   display: flex;
   flex-direction: column;

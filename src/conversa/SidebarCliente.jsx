@@ -18,6 +18,8 @@ import { removeChatIdFromFilterRowCaches } from "../chats/chatListSidebarCache";
 import { getAvatarImageSrc } from "../utils/avatarProxyUrl";
 import { avatarInitials, getAvatarColor } from "../utils/avatarColor";
 import { useMobileOverlayBack } from "../atendimento/useMobileOverlayBack";
+import ConfirmDialog from "../components/feedback/ConfirmDialog";
+import { friendlyErrorMessage } from "../utils/friendlyApiError";
 import { User } from "lucide-react";
 
 /** true se o texto tem ao menos uma letra (nome de verdade, não um telefone formatado). */
@@ -261,6 +263,11 @@ export default function SidebarCliente({
         if (target.closest(".wa-sideCliente")) return;
         if (target.closest(".wa-header-left")) return;
         if (target.closest(".wa-mediaViewerOverlay")) return;
+        /* Camadas que o próprio painel abre e que vão para o <body> (portal): a confirmação de
+           excluir/sair do grupo e o "Adicionar em massa". Sem isto, no celular o touchstart no
+           diálogo fechava o painel — e desmontava o diálogo antes de o toque virar clique. */
+        if (target.closest(".ds-confirm-overlay")) return;
+        if (target.closest(".wa-modalOverlay")) return;
       }
       const active = document.activeElement;
       if (
@@ -341,6 +348,10 @@ export default function SidebarCliente({
   const [nomeFieldFocused, setNomeFieldFocused] = useState(false);
   const [savingNomeContato, setSavingNomeContato] = useState(false);
   const [deletingContact, setDeletingContact] = useState(false);
+  /* A3-03 (27/11/2026): a confirmação de "Excluir contato" era o window.confirm cinza do
+     navegador — sem botão de perigo, sem foco preso. Agora é o ConfirmDialog do sistema. */
+  const [confirmExcluirOpen, setConfirmExcluirOpen] = useState(false);
+  const excluirBtnRef = useRef(null);
   const skipClienteHydrateRef = useRef(false);
   /* Nome gravado SEM letras (o telefone salvo como nome, bug antigo): a tela mostra o campo vazio
      com "Adicionar nome", mas salvar outros campos não pode apagar o que está no banco. */
@@ -536,15 +547,30 @@ export default function SidebarCliente({
     return role === "admin";
   }, [isGroup, user?.perfil, user?.role]);
 
+  const nomeParaExcluir = useMemo(
+    () => String(cliNome || clienteNome || telefone || "").trim(),
+    [cliNome, clienteNome, telefone]
+  );
+
+  const pedirConfirmacaoExcluir = useCallback(() => {
+    if (!conversa?.id || deletingContact) return;
+    setConfirmExcluirOpen(true);
+  }, [conversa?.id, deletingContact]);
+
+  const cancelarExcluirContato = useCallback(() => setConfirmExcluirOpen(false), []);
+
+  /* O window.confirm travava a tela; o diálogo não. Se o painel fechar ou a conversa mudar com
+     ele aberto, a pergunta some — nunca confirma a exclusão de OUTRO contato, nem reaparece
+     sozinha ao reabrir o painel. */
+  useEffect(() => {
+    setConfirmExcluirOpen(false);
+  }, [open, conversa?.id]);
+
+  /** Só roda depois do "Excluir contato" no ConfirmDialog. */
   const handleExcluirContato = useCallback(async () => {
+    setConfirmExcluirOpen(false);
     const convId = conversa?.id;
     if (!convId || deletingContact) return;
-    const nome =
-      String(cliNome || clienteNome || telefone || "este contato").trim() || "este contato";
-    const ok = window.confirm(
-      `Excluir permanentemente ${nome}?\n\nIsso apaga a conversa, todas as mensagens e o cadastro do cliente. A conversa também será apagada no seu WhatsApp (não apaga no aparelho do cliente). Não dá para desfazer.`
-    );
-    if (!ok) return;
 
     setDeletingContact(true);
     try {
@@ -567,28 +593,15 @@ export default function SidebarCliente({
           : { type: "warning", title: "Contato excluído do sistema", message: noWhatsapp.aviso }
       );
     } catch (err) {
-      const msg =
-        err?.response?.data?.error ||
-        err?.response?.data?.erro ||
-        err?.message ||
-        "Não foi possível excluir o contato.";
       showToast?.({
         type: "error",
-        title: "Falha ao excluir",
-        message: String(msg),
+        title: "Não foi possível excluir o contato",
+        message: friendlyErrorMessage(err, "Tente novamente."),
       });
     } finally {
       setDeletingContact(false);
     }
-  }, [
-    conversa?.id,
-    deletingContact,
-    cliNome,
-    clienteNome,
-    telefone,
-    onClose,
-    showToast,
-  ]);
+  }, [conversa?.id, deletingContact, onClose, showToast]);
 
   const syncNomeContatoFromConversa = useCallback(() => {
     const dn = String(getDisplayName(conversa) || "").trim();
@@ -908,7 +921,7 @@ export default function SidebarCliente({
       showToast?.({
         type: "error",
         title: "Falha ao cadastrar",
-        message: e?.response?.data?.erro || e?.response?.data?.error || e?.message || "Não foi possível criar/vincular o cliente.",
+        message: friendlyErrorMessage(e, "Não foi possível criar e vincular o cliente."),
       });
       return false;
     } finally {
@@ -1005,7 +1018,7 @@ export default function SidebarCliente({
       showToast?.({
         type: "error",
         title: "Falha ao salvar nome",
-        message: e?.response?.data?.error || e?.response?.data?.erro || e?.message || "Tente novamente.",
+        message: friendlyErrorMessage(e, "Tente novamente."),
       });
       return false;
     } finally {
@@ -1134,7 +1147,7 @@ export default function SidebarCliente({
       showToast?.({
         type: "error",
         title: "Falha ao salvar cliente",
-        message: e?.response?.data?.erro || e?.response?.data?.error || e?.message || "Não foi possível salvar.",
+        message: friendlyErrorMessage(e, "Não foi possível salvar."),
       });
       return false;
     } finally {
@@ -1212,7 +1225,7 @@ export default function SidebarCliente({
       showToast?.({
         type: "error",
         title: "Falha ao salvar observação",
-        message: e?.response?.data?.erro || e?.response?.data?.error || e?.message || "Não foi possível salvar.",
+        message: friendlyErrorMessage(e, "Não foi possível salvar."),
       });
       return false;
     } finally {
@@ -1651,15 +1664,17 @@ export default function SidebarCliente({
 
         {/* Ação destrutiva no FIM do painel, como linha de texto (26/11/2026). Era o botão
             vermelho de largura total logo abaixo de Ligar/Copiar/CRM — a ação mais visível do
-            painel depois da foto. A confirmação (handleExcluirContato) não mudou. */}
+            painel depois da foto. 27/11: confirma no ConfirmDialog (era window.confirm). */}
         {canDeleteContact ? (
           <section className="wa-sideCliente-dangerZone" aria-label="Ações irreversíveis">
             <button
+              ref={excluirBtnRef}
               type="button"
               className="wa-sideCliente-dangerBtn wa-sideCliente-dangerBtn--row"
               title="Excluir conversa, mensagens e cadastro do cliente"
               disabled={deletingContact || savingAny}
-              onClick={handleExcluirContato}
+              onClick={pedirConfirmacaoExcluir}
+              aria-haspopup="dialog"
             >
               <IconTrash />
               <span>{deletingContact ? "Excluindo…" : "Excluir contato"}</span>
@@ -1667,6 +1682,30 @@ export default function SidebarCliente({
             <p className="wa-sideCliente-dangerHint">Apaga a conversa, as mensagens e o cadastro deste cliente.</p>
           </section>
         ) : null}
+
+        <ConfirmDialog
+          open={confirmExcluirOpen && canDeleteContact}
+          title="Excluir contato?"
+          confirmLabel="Excluir contato"
+          danger
+          onConfirm={handleExcluirContato}
+          onCancel={cancelarExcluirContato}
+          returnFocusRef={excluirBtnRef}
+        >
+          <p className="wa-sideCliente-confirmLead">
+            {nomeParaExcluir ? (
+              <>
+                O contato <strong>{nomeParaExcluir}</strong> será excluído de vez.
+              </>
+            ) : (
+              "Este contato será excluído de vez."
+            )}
+          </p>
+          <p className="wa-sideCliente-confirmText">
+            Isso apaga a conversa, todas as mensagens e o cadastro do cliente. A conversa também sai
+            do WhatsApp conectado, mas continua no aparelho do cliente. Não dá para desfazer.
+          </p>
+        </ConfirmDialog>
 
         <div className="wa-sideCliente-saveBar" role="region" aria-label="Salvar alterações">
           <div className="wa-sideCliente-saveLeft">

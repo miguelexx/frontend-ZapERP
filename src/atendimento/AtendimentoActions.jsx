@@ -33,45 +33,54 @@ import EncerrarSplitButton from "./EncerrarSplitButton";
 import TransferirAtendimentoModal from "./TransferirAtendimentoModal";
 import { useMenuKeyboard } from "./useMenuKeyboard";
 import { useMobileOverlayBack } from "./useMobileOverlayBack";
+import { campoDoComposer } from "./useDialogFocus";
+import { devolverFocoSeSolto } from "./devolverFocoSeSolto";
+import {
+  apiServerMessage,
+  friendlyErrorMessage,
+  isApiNetworkError,
+  isApiTimeoutError,
+} from "../utils/friendlyApiError";
 import "./aguardarPagamento.css";
 
-/** Erro de timeout/rede do axios (sem resposta do servidor). */
+/** Sem resposta do servidor (timeout ou rede): a ação pode ter sido aplicada lá. */
 function isSemRespostaDoServidor(e) {
-  if (e?.response) return false;
-  const code = String(e?.code || "");
-  const msg = String(e?.message || "");
-  return code === "ECONNABORTED" || code === "ETIMEDOUT" || code === "ERR_NETWORK" || /timeout|network error/i.test(msg);
-}
-
-/*
- * Antes devolvia `e.message` cru: o atendente lia "timeout of 55000ms exceeded" ou
- * "Network Error" no toast. Timeout/rede agora têm texto em português que diz o que fazer.
- */
-function getApiErrorMessage(e) {
-  const api = e?.response?.data?.error;
-  if (api) return api;
-  if (isSemRespostaDoServidor(e)) {
-    const code = String(e?.code || "");
-    const msg = String(e?.message || "");
-    return code === "ERR_NETWORK" || /network error/i.test(msg)
-      ? "Sem conexão com o servidor. Verifique a internet e tente de novo."
-      : "O servidor demorou a responder. A tela foi atualizada com o estado atual — confira antes de tentar de novo.";
-  }
-  return e?.message || "Erro na operação.";
+  return isApiTimeoutError(e) || isApiNetworkError(e);
 }
 
 /**
- * Timeout/rede sem resposta: a mensagem diz "A tela foi atualizada com o estado atual". As
- * ações otimistas já fazem esse refresh (runAcaoOtimista); as outras (transferir, aguardar,
- * retomar, puxar) também precisam, senão o texto mente — o servidor pode ter aplicado a ação.
+ * Sem resposta não quer dizer que falhou: o servidor pode ter assumido/encerrado/transferido
+ * e só a resposta se perdeu. Um refresh silencioso traz o estado real em vez de deixar a tela
+ * a mentir. Devolve se o refresh foi disparado — é o que autoriza o texto a dizer isso.
  */
 function refreshSeSemResposta(e) {
-  if (!isSemRespostaDoServidor(e)) return;
+  if (!isSemRespostaDoServidor(e)) return false;
   try {
-    useConversaStore.getState().refresh?.({ silent: true });
+    const refresh = useConversaStore.getState().refresh;
+    if (typeof refresh !== "function") return false;
+    refresh({ silent: true });
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
+}
+
+/*
+ * Texto do erro de uma ação (A3-02): o helper comum (src/utils/friendlyApiError.js) — texto do
+ * servidor, senão português por caso, NUNCA o `e.message` cru do axios ("Network Error",
+ * "timeout of 55000ms exceeded"). O timeout ganha um texto próprio: numa ação que muda o
+ * estado, "tente de novo" pode aplicá-la duas vezes. Só diz que a tela está sendo atualizada
+ * quando quem chama disparou o refresh (`atualizando`, de refreshSeSemResposta).
+ * `friendlyErrorMessage` ainda aceita o Error que a própria store lança com texto pronto em
+ * português ("Usuário não identificado"); erro de JS e texto técnico caem no `fallback`.
+ */
+function getApiErrorMessage(e, { atualizando = false, fallback } = {}) {
+  if (isApiTimeoutError(e)) {
+    return atualizando
+      ? "O servidor demorou a responder e a ação pode ter sido aplicada. A tela está sendo atualizada — confira antes de tentar de novo."
+      : "O servidor demorou a responder e a ação pode ter sido aplicada. Confira a conversa antes de tentar de novo.";
+  }
+  return friendlyErrorMessage(e, fallback);
 }
 
 /** Erro que sobe para o modal aberto (linha role="alert" dentro dele), em vez do toast. */
@@ -81,7 +90,7 @@ function erroParaOModal(message) {
   return erro;
 }
 
-function getAguardandoClienteErrorMessage(e) {
+function getAguardandoClienteErrorMessage(e, opts) {
   const st = e?.response?.status;
   const body = e?.response?.data;
   const raw = body?.error || body?.message || "";
@@ -89,11 +98,13 @@ function getAguardandoClienteErrorMessage(e) {
   if (st === 409) {
     if (t.includes("em_atendimento") || t.includes("em atendimento"))
       return "Só é possível a partir de uma conversa em atendimento, com você como responsável.";
+    // O texto do servidor só vai para a tela se for legível (nunca erro cru de banco/JS).
+    const legivel = apiServerMessage(e);
     if (t.includes("aguardando") || t.includes("retomar"))
-      return raw || "O estado da conversa mudou. Atualize e tente de novo.";
-    return raw || "Esta ação não se aplica ao estado atual da conversa.";
+      return legivel || "O estado da conversa mudou. Atualize e tente de novo.";
+    return legivel || "Esta ação não se aplica ao estado atual da conversa.";
   }
-  return getApiErrorMessage(e);
+  return getApiErrorMessage(e, opts);
 }
 
 function getMessagesScrollMetrics() {
@@ -426,6 +437,13 @@ export default function AtendimentoActions({
       const t = e.target;
       if (overflowTriggerRef.current?.contains(t)) return;
       if (overflowMenuRef.current?.contains(t)) return;
+      /*
+       * Toque no fundo (transparente) do menu: quem fecha é o CLIQUE do próprio fundo. Fechar já
+       * no touchstart/mousedown desmontava o fundo antes do clique, e o clique do mesmo toque
+       * caía no que estava por baixo — a seta do cabeçalho fechava a conversa, uma foto abria o
+       * visualizador. Mesma trava do fundo do menu de anexos (useAttachmentPicker).
+       */
+      if (t?.closest?.(".wa-atendToolbar-backdrop")) return;
       closeMenu();
     };
     document.addEventListener("keydown", onKey);
@@ -469,6 +487,24 @@ export default function AtendimentoActions({
       alive = false;
     };
   }, [user?.id, user?.company_id]);
+
+  /*
+   * Foco depois de uma ação da barra (A1-04, 27/11/2026). Encerrar/Reabrir/Assumir/Retomar…
+   * travam a barra (`busy` desabilita os botões) e o botão clicado some ou é trocado por outro:
+   * o foco caía no <body> e digitar não ia a lugar nenhum. Quando a barra destrava, com
+   * ponteiro fino e o foco ainda solto: o próprio botão, se ainda existe (a ação falhou e ele
+   * voltou); senão o composer; senão o alvo neutro dos modais (⋯). Nunca uma ação principal
+   * que acabou de nascer no lugar da clicada (R4-07: um Enter repetido desfaria a ação).
+   * No toque não faz nada — focar o campo abriria o teclado.
+   */
+  const focoAposAcaoRef = useRef(null);
+  useEffect(() => {
+    if (busy) return undefined;
+    const pendente = focoAposAcaoRef.current;
+    if (!pendente) return undefined;
+    focoAposAcaoRef.current = null;
+    return devolverFocoSeSolto(() => [pendente.gatilho, campoDoComposer(), modalReturnFocusRef.current]);
+  }, [busy, modalReturnFocusRef]);
 
   // Trocou de conversa: nenhum modal pode sobrar aberto apontando para a anterior.
   const conversaIdAtual = conversa?.id ?? null;
@@ -618,25 +654,26 @@ export default function AtendimentoActions({
    * que estava a processar. Resolvido com `aria-busy` + `cursor: progress` na barra (ver
    * `conversa.polish.css`), não removendo a trava.
    */
+  /** Guarda quem disparou a ação, para o foco voltar quando a barra destravar (A1-04). */
+  function marcarFocoAposAcao() {
+    focoAposAcaoRef.current = {
+      gatilho: typeof document !== "undefined" ? document.activeElement : null,
+    };
+  }
+
   async function runAcaoOtimista(id, fn, tituloErro) {
     if (busy || acoesOtimistasEmVooRef.current.has(id)) return;
     acoesOtimistasEmVooRef.current.add(id);
+    marcarFocoAposAcao();
     setBusy(true);
     try {
       await fn();
     } catch (e) {
       console.error(`${tituloErro}:`, e);
-      showToast({ type: "error", title: tituloErro, message: getApiErrorMessage(e) });
-      /* Sem resposta não quer dizer que falhou: o servidor pode ter encerrado/assumido e só a
-         resposta se perdeu. O store reverteu o otimista às cegas; um refresh silencioso traz
-         o estado real em vez de deixar a tela a mentir. */
-      if (isSemRespostaDoServidor(e)) {
-        try {
-          useConversaStore.getState().refresh?.({ silent: true });
-        } catch {
-          /* ignore */
-        }
-      }
+      /* O store reverteu o otimista às cegas; sem resposta, o refresh silencioso traz o estado
+         real (o servidor pode ter encerrado/assumido e só a resposta se perdeu). */
+      const atualizando = refreshSeSemResposta(e);
+      showToast({ type: "error", title: tituloErro, message: getApiErrorMessage(e, { atualizando }) });
     } finally {
       acoesOtimistasEmVooRef.current.delete(id);
       setBusy(false);
@@ -652,6 +689,7 @@ export default function AtendimentoActions({
 
   async function handlePuxarNovamente() {
     if (busy) return;
+    marcarFocoAposAcao();
     setBusy(true);
     try {
       if (typeof puxarConversaNovamente === "function") {
@@ -665,8 +703,12 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao puxar conversa novamente:", e);
-      refreshSeSemResposta(e);
-      showToast({ type: "error", title: "Não foi possível puxar a conversa", message: getApiErrorMessage(e) });
+      const atualizando = refreshSeSemResposta(e);
+      showToast({
+        type: "error",
+        title: "Não foi possível puxar a conversa",
+        message: getApiErrorMessage(e, { atualizando }),
+      });
     } finally {
       setBusy(false);
     }
@@ -733,8 +775,8 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao marcar aguardando pagamento:", e);
-      refreshSeSemResposta(e);
-      const message = getAguardandoClienteErrorMessage(e);
+      const atualizando = refreshSeSemResposta(e);
+      const message = getAguardandoClienteErrorMessage(e, { atualizando });
       // Modal aberto: o erro aparece dentro dele (o toast ficaria por baixo do véu). Fechado
       // (voltar do celular durante o envio): cai no toast de sempre.
       if (pagamentoModalOpenRef.current) throw erroParaOModal(message);
@@ -760,8 +802,8 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao marcar aguardando cliente:", e);
-      refreshSeSemResposta(e);
-      const message = getAguardandoClienteErrorMessage(e);
+      const atualizando = refreshSeSemResposta(e);
+      const message = getAguardandoClienteErrorMessage(e, { atualizando });
       if (clienteModalOpenRef.current) throw erroParaOModal(message);
       showToast({ type: "error", title: "Não foi possível atualizar", message });
     } finally {
@@ -771,6 +813,7 @@ export default function AtendimentoActions({
 
   async function handleRetomarAtendimento() {
     if (busy) return;
+    marcarFocoAposAcao();
     setBusy(true);
     try {
       if (typeof retomarAtendimentoConversa === "function") {
@@ -784,11 +827,11 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao retomar atendimento:", e);
-      refreshSeSemResposta(e);
+      const atualizando = refreshSeSemResposta(e);
       showToast({
         type: "error",
         title: "Não foi possível retomar",
-        message: getAguardandoClienteErrorMessage(e),
+        message: getAguardandoClienteErrorMessage(e, { atualizando }),
       });
     } finally {
       setBusy(false);
@@ -797,6 +840,7 @@ export default function AtendimentoActions({
 
   async function handleConfirmarPagamento() {
     if (busy) return;
+    marcarFocoAposAcao();
     setBusy(true);
     try {
       if (typeof retomarAtendimentoConversa === "function") {
@@ -810,11 +854,11 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao confirmar pagamento:", e);
-      refreshSeSemResposta(e);
+      const atualizando = refreshSeSemResposta(e);
       showToast({
         type: "error",
         title: "Não foi possível confirmar",
-        message: getAguardandoClienteErrorMessage(e),
+        message: getAguardandoClienteErrorMessage(e, { atualizando }),
       });
     } finally {
       setBusy(false);
@@ -842,8 +886,8 @@ export default function AtendimentoActions({
       }
     } catch (e) {
       console.error("Erro ao transferir conversa:", e);
-      refreshSeSemResposta(e);
-      const message = getApiErrorMessage(e);
+      const atualizando = refreshSeSemResposta(e);
+      const message = getApiErrorMessage(e, { atualizando, fallback: "Não foi possível transferir. Tente de novo." });
       /*
        * R7-04: o modal continua aberto no erro, e o toast global (z 9999) nascia POR BAIXO do
        * véu desfocado dele (z 12000) — o atendente não via nada e clicava de novo. Com o modal

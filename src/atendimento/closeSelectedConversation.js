@@ -1,5 +1,6 @@
 import { useConversaStore } from "../conversa/conversaStore";
 import { WA_ATENDIMENTO_CHAT_HISTORY_KEY } from "./atendimentoMobileHistory";
+import { voltarAlemDasCamadas } from "./useMobileOverlayBack";
 
 function clearConversaQueryParam() {
   if (typeof window === "undefined") return;
@@ -27,7 +28,14 @@ export function closeSelectedConversation({ preferHistoryBack = false } = {}) {
     typeof window !== "undefined" &&
     window.history?.state?.[WA_ATENDIMENTO_CHAT_HISTORY_KEY]
   ) {
-    window.history.back();
+    /*
+     * Celular: cada camada aberta (emojis, seleção, menu ⋯, busca…) empilha a própria entrada
+     * por cima da da conversa (useMobileOverlayBack). Um history.back() puro só fecharia a
+     * camada do topo e a seta "Voltar para lista de conversas" pediria dois toques. Aqui volta
+     * para antes de TODAS as camadas e da conversa num único history.go; cada camada fecha
+     * pelo próprio popstate. Sem camadas é exatamente o history.back() de antes.
+     */
+    voltarAlemDasCamadas();
     return true;
   }
 

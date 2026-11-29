@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FORWARD_SELECT_MAX } from "../conversaConstants";
 import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
+import { campoDoComposer } from "../../atendimento/useDialogFocus";
+import { devolverFocoSeSolto } from "../../atendimento/devolverFocoSeSolto";
 import {
   captureMessagesScrollAnchor,
 } from "../scrollUtils";
@@ -150,6 +152,24 @@ export function useConversationSelection({
 
   /* "Voltar" do celular sai do modo seleção, não da conversa (26/11/2026). */
   useMobileOverlayBack(selectMode, exitSelectMode, "selection");
+
+  /*
+   * Saiu da seleção (X, Esc, apagar, copiar, encaminhado): a barra desmonta com o foco nela e
+   * ele caía no <body> — digitar a resposta não chegava a lugar nenhum (A1-04). Com ponteiro
+   * fino o foco volta ao composer, que reaparece no mesmo commit. No toque, nada (o teclado
+   * subiria sozinho). Trocar de conversa também zera a seleção, mas aí não é "sair": ignora.
+   */
+  const selecaoDaConversaRef = useRef(null);
+  useEffect(() => {
+    if (selectMode) {
+      selecaoDaConversaRef.current = conversaId ?? null;
+      return undefined;
+    }
+    const origem = selecaoDaConversaRef.current;
+    selecaoDaConversaRef.current = null;
+    if (origem == null || String(origem) !== String(conversaId ?? "")) return undefined;
+    return devolverFocoSeSolto(() => [campoDoComposer()]);
+  }, [selectMode, conversaId]);
 
   const pinnedSet = useMemo(() => new Set((pinnedIds || []).map(String)), [pinnedIds]);
   const starredSet = useMemo(() => new Set((starredIds || []).map(String)), [starredIds]);

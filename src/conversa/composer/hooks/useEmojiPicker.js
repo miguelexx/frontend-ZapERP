@@ -7,9 +7,12 @@ export function useEmojiPicker({ texto, setTexto, inputRef }) {
   const searchRef = useRef(null);
   const buttonRef = useRef(null);
 
+  const caretRef = useRef(null);
+
   const close = useCallback(() => {
     setOpen(false);
     setQuery("");
+    caretRef.current = null;
   }, []);
 
   /*
@@ -19,7 +22,6 @@ export function useEmojiPicker({ texto, setTexto, inputRef }) {
    * fica guardada aqui (o React move a seleção para o fim ao trocar o valor). Desktop e campo
    * já focado: igual a antes.
    */
-  const caretRef = useRef(null);
 
   const insert = useCallback((emoji) => {
     const value = String(emoji || "");
@@ -33,7 +35,12 @@ export function useEmojiPicker({ texto, setTexto, inputRef }) {
     const hadFocus = typeof document !== "undefined" && document.activeElement === input;
     let start;
     let end;
-    if (!hadFocus && caretRef.current && caretRef.current.texto === current) {
+    // A posição guardada só vale se ninguém mexeu no cursor desde o último emoji: trocar o valor
+    // sem foco deixa a seleção no fim; se ela está noutro ponto, a pessoa tocou no campo.
+    const selIntacta =
+      typeof input.selectionStart !== "number" ||
+      (input.selectionStart === input.selectionEnd && input.selectionStart === current.length);
+    if (!hadFocus && selIntacta && caretRef.current && caretRef.current.texto === current) {
       start = Math.min(caretRef.current.pos, current.length);
       end = start;
     } else {

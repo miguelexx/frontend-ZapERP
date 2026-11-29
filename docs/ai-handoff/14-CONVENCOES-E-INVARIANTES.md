@@ -224,17 +224,18 @@ emulação de dispositivo **fecha a página**. Nesse perfil use o tamanho do pr�
 
 ### Testes e2e com falha ANTERIOR a estas mudanças (não são regressão)
 
-`e2e/search-keyboard-media.spec.js` tem 2 testes a falhar em `main`, confirmado a correr a
-suíte com os ficheiros revertidos:
+**Resolvido (28–29/11/2026).** `e2e/search-keyboard-media.spec.js`: os 2 testes antigos
+(`minha_fila` vindo `null` e o selector `input[accept^=".pdf,.doc,.docx,image"]`, que não casava
+com o `accept` real de `AttachmentInputs.jsx`) foram atualizados. A spec importa módulos de
+`/src` na página, então só roda contra o **dev server** (`vite`, com
+`VITE_API_URL=http://localhost:5000`), nunca contra `vite preview` ("Failed to resolve module
+specifier"). Num dev server frio o 1.º `page.goto` pode estourar 90s — rode de novo com ele
+aquecido.
 
-1. `busca da Minha fila…` — `requests.at(-1).searchParams.get('minha_fila')` vem `null`.
-2. `falha de mídia mostra aviso de F5…` — o selector `input[accept^=".pdf,.doc,.docx,image"]`
-   **não pode casar**: o `accept` real em `AttachmentInputs.jsx` é
-   `.pdf,.doc,.docx,.cdr,.ai,.eps,.psd,image/*,…` — alguém acrescentou `.cdr,.ai,.eps,.psd` e
-   não atualizou o teste.
-
-E `audit-local-mock.spec.js › composer mantém teclado…` (chromium-desktop) é **flake**: com o
-mesmo código, uma execução passa a suíte inteira e a seguinte falha no toggle do menu de ações.
+`audit-local-mock.spec.js › composer mantém teclado…` (chromium-desktop) **não é mais flake
+(27/11/2026)**: a causa-raiz era o aviso "WhatsApp desconectado" chegando depois da lista e
+empurrando tudo 49px (o hover da linha se perdia); o aviso foi para o rodapé da coluna — ver
+"Experiência premium do atendimento" abaixo.
 
 
 ## Auditoria de UX do atendimento (16/11/2026)
@@ -475,3 +476,292 @@ Medido com Playwright + perfil do Chrome num build de produção. Não reintrodu
   `VITE_API_URL=http://localhost:5000`.
 - Lista: estimador de altura usa entradas diferentes da linha (responsável/selo no modo
   simples); negrito de não lida chega ~1s depois do card subir.
+
+## Experiência premium do atendimento (26/11/2026)
+
+Auditoria das rotinas mais usadas (abrir conversa, digitar/enviar, mídia, responder, selecionar,
+menus) com ~84 achados; o que mudou e as regras novas que NÃO podem ser desfeitas:
+
+- **Voltar do celular fecha a camada, não a conversa.** `src/atendimento/useMobileOverlayBack.js`
+  (`useMobileOverlayBack(open, onClose, key)`, só ≤640px): cada camada aberta (folha do menu da
+  bolha, modo seleção, prévia de mídia, visualizador, anexos, emoji, ConfirmDialog, Tags, Dados da
+  mensagem, Transferir, Aguardar, menus ⋯, setor, Histórico, busca, painel do contato, encaminhar,
+  "Como encerrar?") tem EXATAMENTE uma entrada no histórico, copiando o `state` atual (a marca da
+  conversa continua lá) mais o token `waOverlay`. Regras (27/11): fechar pela UI consome a
+  entrada com um back ADIADO (fim do commit); camada que fecha e outra que abre no mesmo commit
+  ("Selecionar"/"Encaminhar" na folha, "Encaminhar" no visualizador, "Apagar" que abre a
+  confirmação) passa a entrada com `replaceState` (o Chrome descartava o push feito logo depois
+  de um `back()`); várias fechando juntas = um `history.go(-k)`; abertura com back nosso em voo
+  espera o popstate (rede de segurança 1s). `voltarAlemDasCamadas()` é o que a seta "Voltar para
+  lista" usa para sair da conversa num toque mesmo com camadas abertas. Camada nova no celular →
+  chame o hook DENTRO do próprio componente; nunca escreva outro `pushState`, e não registre o
+  mesmo painel duas vezes (ex.: `SidebarCliente` já registra o seu).
+- **Toast "snack" para confirmações rápidas.** `useConversationToast` aceita
+  `variant: "snack"` (1,8s; os outros 3,5s; `seq` novo a cada chamada para reanimar a mesma
+  frase). `SnackToast` (em `conversaViewIcons.jsx`) é portado para o `body` e posicionado no
+  centro da área da conversa (`.atendimento-chat-area` tem `isolation: isolate`). Usado em
+  "Mensagem copiada", "Fixada/Favoritada para você", cópia/exclusão em lote. Erros continuam no
+  toast normal.
+- **Confirmação destrutiva = `askConfirm` (promessa) + `ConfirmDialog`.** Em `ConversaView`,
+  `askConfirm({ title, confirmLabel, preview, body })` resolve `true/false`; trocar de conversa
+  resolve `false` (nunca apaga na conversa errada). Apagar para mim / para todos / em lote passam
+  por aqui, com prévia da mensagem. Nada de `window.confirm`.
+- **Exclusão em lote:** lotes de 3 com `Promise.allSettled`; cada sucesso sai da thread na hora
+  (`removerMensagem`), as que falharam continuam selecionadas (`deselectIds(okIds)`) e o toast
+  diz quantas. Botão da lixeira fica `disabled`/`aria-busy` durante (`deleteSelectedBusy`).
+- **Copiar em lote** formata `[dd/mm hh:mm] Autor: texto` (fuso da empresa) com o texto INTEIRO
+  (`textoDaMensagemParaCopia`; sem corte em 80 caracteres, sem reescrever parênteses); mídia vira
+  a legenda ou `[foto]`/`[vídeo]`/`[figurinha]`/`[áudio]`/`[arquivo: nome]`.
+- **Copiar nunca copia URL de mídia** (o texto copiável sai só do texto classificado da bolha) e
+  só tira `access_token` de URLs do NOSSO `/media/proxy` (`semTokenDoProxyDeMidia`). Links do
+  cliente (pagamento, redefinição de senha) são copiados byte a byte — não remover `token=` de
+  qualquer URL. "Copiar" só aparece no menu se `canCopy`.
+- **Falha de mídia local fala o motivo e tem "tentar de novo".** `localMediaNotice.js`:
+  `shouldShowLocalMediaNotice` só para `status_indefinido`/`aguardando_conexao`;
+  `localMediaFailureText(msg)`. Com o botão visível a bolha mostra UMA linha ("Não foi possível
+  enviar: motivo"). `bubbleRetry.js` `retryLocalMedia`: mídia sem id do servidor com blob
+  otimista → `reenviarMensagemFalha` remonta o `File` do `_optimisticBlobUrl` (mantendo
+  `file_last_modified`) e chama `handleEnviarArquivo(file, { reuseTempId, … })` na mesma bolha.
+  A legenda vem de `_legendaEnvio` (gravada no otimista) via `legendaParaReenvioLocal()` —
+  NUNCA do `texto`, que guarda o rótulo de prévia "(imagem)"/"(vídeo)"/"(figurinha)" (ia como
+  legenda ao cliente). Figurinha reenvia com `forceStickerType` + `waitSocketOnly` e sem legenda.
+  Trava por bolha `local:<tempId>` contra duplo clique. Vídeo recusado mostra play, não spinner.
+- **Envio com HTTP incerto:** o toast diz "Estamos confirmando com o WhatsApp. Não reenvie…";
+  `manualTextRetryRef` é armado em qualquer falha que não seja 403; o texto devolvido ao campo
+  volta com o cursor no fim (`focusMessageInput({ force, caretEnd })`) SÓ quando foi mesmo
+  devolvido — se o atendente já digita outro rascunho, nem o cursor nem a citação antiga mexem.
+- **Erro de nota interna** nunca mostra `_debug` nem texto de Postgres (regex
+  `/^\d{5}\b|duplicate key|violates|syntax error/i` → mensagem genérica). Enquanto salva:
+  `wa-composerStack--noteSaving` + `aria-busy`.
+- **Composer:** altura calculada em border-box (`borderY` em `textareaBoundsRef`); colar arquivo
+  que não é imagem vai para `onPasteFiles` (mesmo caminho do arrastar); `podeEnviarPendente`
+  (atendente ainda carregando + conversa de outro atendente ativo) esconde o rodapé de bloqueio
+  em vez de piscá-lo; `closePanels` fecha também o seletor de modo. Cancelar resposta, itens do
+  seletor de modo e o "+" não roubam o foco do campo (`onMouseDown` preventDefault, botão 0).
+- **Painel de emoji/figurinha ancorado ao botão no desktop** (`useAnchoredPanelPosition` →
+  `--wa-mp-left`/`--wa-mp-bottom`; ≤520px volta ao layout de folha).
+- **Menu de anexos acessível por teclado:** aberto por Enter/Espaço (`event.detail === 0`) foca
+  o 1.º item, setas/Home/End navegam, fechar devolve o foco ao "+". Corretor = ícone
+  `IconTextSpellcheck` (não o glifo "✓"). Documento aceita áudio (`audio/*`, mp3, m4a, ogg…).
+- **Menu da bolha:** setas navegam; no celular a folha mostra prévia (autor, hora, trecho) da
+  mensagem; seletor de reação fecha com clique fora/Esc (Esc não fecha a conversa); botão de
+  reação some no modo seleção.
+- **Fixada/favorita** com ícones lucide (`Pin`/`Star`) também dentro do meta inline do texto
+  (`InlineMarks`). `ConversaThread` usa `idKey` (id primeiro) para seleção/fixada/favorita.
+- **Arrastar para responder** (só com `headerCompact`): ícone de resposta aparece com
+  opacidade/escala pelo deslocamento e vibra 10ms uma vez ao cruzar o limiar.
+- **Véu de abertura só quando agrega:** `veilDecision` é decidido UMA vez por
+  `openingThreadKey` durante o render (com lista já em memória não há véu);
+  `ThreadOpeningVeil` lê tudo antes e escreve só o que mudou (sem layout thrash).
+- **Abrir conversa marca como lida na hora:** `carregarConversa` emite `marcar_conversa_lida` e
+  `clearUnread` logo após o 1.º `set` (fora do modo simples), em vez de esperar o GET.
+- **Prévia de mídia com resposta aberta** mostra que a citação NÃO vai com a mídia (o envio de
+  arquivo ainda não aceita citação no backend) e continua pronta para o próximo texto.
+- **Textos sem UltraMSG:** "Buscando histórico…", "Início do histórico salvo".
+
+Não feito de propósito: placeholder centralizado (decisão do Miguel, 192d2beae); trocar
+microfone/enviar no desktop; grade de álbum; medidor de nível na gravação (zona do microfone);
+citação junto com mídia (precisa do backend); fixar/favoritar persistidos no servidor (hoje são
+"para você").
+- **Progresso de upload e cancelar.** O progresso vive em `src/conversa/uploadProgressStore.js`
+  (por `tempId`, assinatura por `tempId`, só avança, publica no máx. a cada 100ms; lote = um job
+  com o mesmo valor e o mesmo `AbortController`), NUNCA no `conversaStore` (re-renderizaria a
+  thread a cada byte). `UploadProgressRing` + `useUploadProgress(msg)` desenham o anel sobre a
+  moldura em posição absoluta (altura da bolha não muda). Cancelar é recusado quando o corpo já
+  subiu todo (o servidor pode estar enviando ao WhatsApp). Em `useConversationOutboundMedia`, o
+  cancelamento é detectado ANTES de `classifyOutboundAxiosError` (que trata cancel como
+  "incerto" e mandaria para a outbox): remove a bolha, snack "Envio cancelado", sem outbox e sem
+  erro. Nota de voz e figurinha não criam job (config do pedido inalterada).
+- **`.webm` decidido pelo MIME.** `isAudioFile`/`isVideoFile`: `video/*` nunca é áudio e
+  `audio/*` nunca é vídeo; a extensão só vale com MIME vazio ou `application/octet-stream`.
+  `uploadEmSegundoPlano = isVideoSend || /\.webm$/i` é o que mantém o caminho da nota de voz
+  igual. Teste: `scripts/test-upload-progress.mjs` (na suíte).
+- **Documento:** abrir/salvar têm estado próprio (`busyAction`), só o botão acionado mostra
+  "Abrindo…"/"Salvando…".
+- **Visualizador de mídia = galeria da conversa.** `hooks/mediaViewerGallery.js` monta UMA vez
+  ao abrir (fotos e vídeos da thread com URL, sem `apagada_para_todos`, na ordem da thread;
+  figurinha abre sozinha). `mediaViewer` continua sendo o item na tela (encaminhar, Esc, salvar,
+  imprimir intactos); a galeria e a navegação viajam em `mediaViewer.gallery`. ←/→ e arrastar
+  (só com zoom 1) navegam; clique dá zoom 2x no ponto; `role="dialog"` com foco preso e devolvido
+  ao abridor; voltar do Android fecha só o visualizador. Fecha ao trocar de conversa. A classe
+  raiz `wa-mediaViewerOverlay` NÃO pode mudar (o clique-fora do `SidebarCliente` depende dela).
+  Clique só conta como "fundo" se o toque COMEÇOU dentro do visualizador (o clique do toque que
+  abriu caía no fundo recém-montado e fechava na hora). `openMediaViewer` aceita também objeto
+  `{src|url, name}` (foto do grupo abria com URL = objeto).
+- **Busca de mensagens vira coluna no desktop.** O próprio painel decide (layout effect): com
+  janela ≥1024px E pelo menos 440px de mensagens ao lado, ganha `--dock` (32% da coluna,
+  320–400px) e o CSS dá `margin-right` a `.wa-messages`/`.wa-composerStack` via
+  `.wa-shell:has(> .wa-msgSearchPanel--dock)`. Ancorado, escolher um resultado NÃO fecha o
+  painel (`onSelectResult(msg, { docked })`). Medido: abrir/fechar no meio do histórico mantém
+  a 1.ª mensagem visível (0px) — não precisa de código de âncora. Sem dock, é sobreposição que
+  termina acima do composer (altura medida por RO), fecha ao escolher e lembra o termo.
+  Refinar mantém os resultados anteriores esmaecidos (nunca esvazia); erro nunca mostra a
+  mensagem crua do axios. ↑/↓ andam com o foco no campo, Enter abre (ou dispara a busca já).
+- **Lista:** × no campo de busca; Esc com texto limpa SEM fechar a conversa, Esc vazio só tira o
+  foco. Não lida = prévia em 600 + ponto de 8px após a hora (sem pílula de contagem — decisão de
+  0c2dd6d37 mantida). Linha aberta tem `aria-current="true"`; nome acessível inclui "N mensagens
+  não lidas". Desktop: no hover/foco do chevron a hora some e o chevron ocupa o lugar dela.
+  `formatPhoneForDisplay` entende DDI 55; nome que é só telefone aparece formatado; grupo sem
+  nome = "Grupo"; iniciais só com letras (ícone de pessoa no lugar de "#"/"(1").
+- **Cabeçalho, modais e painéis** (`components/conversaHeaderPremium.css`, importado pelo
+  `ConversaHeader`, carrega depois de conversa/polish/whatsapp.css; regras de cor atrás de
+  `:not([data-zap-simple])` para não tocar o modo simples). Selo de estado com as MESMAS tintas da
+  lista (tokens, ≥4.5:1 nos dois temas); avatar na cor do contato (`src/utils/avatarColor.js`,
+  mesmo algoritmo/semente da lista, OKLCH `52% 0.12`); setor como chip na linha do selo no
+  desktop (cabeçalho de uma linha, altura estável entre conversas); barra de ações com uma
+  linguagem de cor (primária/neutra/vermelho só destrutivo) e ícones lucide em todas; no celular
+  a identidade usa a largura toda e os botões não abreviam ("Transf."/"Encerr." acabaram).
+- **Modais Transferir / Aguardar cliente / Aguardar pagamento:** `useDialogFocus` (foco inicial,
+  Tab preso, foco devolvido a quem abriu; campo de texto só ganha foco com ponteiro fino) e Esc
+  tratado em CAPTURA com preventDefault (Esc limpa a busca, depois fecha SÓ o modal — antes o
+  Esc global fechava a conversa junto). `TransferirAtendimentoModal.jsx` (novo): esqueleto →
+  lista | erro com "Tentar de novo" (acabou o "Nenhum atendente" durante o carregamento), lista
+  em cache por empresa (5 min), responsável atual marcado e desabilitado, ↑/↓/Home/End/Enter,
+  spinner só na linha clicada. Contrato igual: `onTransfer(id)` faz o POST e fecha.
+- **Menus "Mais opções"** usam `useMenuKeyboard`: `menuitem` de verdade, foco no 1.º item uma vez
+  por abertura, ↑/↓/Home/End, Esc e Tab fecham e devolvem o foco ao gatilho.
+- **Avisos das ações** (assumir, encerrar, reabrir, transferir, puxar, aguardar, retomar): erro
+  com `type: "error"` (antes saía azul de "info"), sucesso com `type: "success"`/snack. O cartão
+  de aviso da conversa (`ChatCardToast`, classe `ds-toast--chat`) fica logo abaixo do cabeçalho e
+  centrado na área da conversa — não cobre mais o nome/estado que anuncia; o `.ds-toast` global
+  das outras páginas não mudou. Erro fica 6s.
+- **Histórico (timeline):** dia + hora no fuso da empresa e rótulos certos (não mais
+  "Sistema" + "Nota interna" para tudo). **Tags:** a etiqueta escolhida continua marcada sob o
+  cursor, só a etiqueta em voo trava (pulso discreto), clique rápido na 2.ª não se perde.
+  **Setor:** check no setor atual e confirmação de sucesso sem esperar o GET inteiro.
+  **Conversa encerrada:** um só "Reabrir atendimento" e texto sem "encerrado por outro usuário".
+- **Painel do contato:** observação em fonte normal (era monospace), barra de salvar colada ao
+  fundo, excluir no fim; telefone formatado; nome só com número aparece vazio com "Adicionar
+  nome" e salvar outros campos NÃO apaga o nome gravado (`nomeGravadoSemLetrasRef`); iniciais só
+  de letras (sem letra → ícone de pessoa na cor do contato).
+- **Aviso "WhatsApp desconectado" no RODAPÉ da coluna da lista (27/11/2026).** O status é lido
+  depois da 1.ª pintura (400ms; 3,2s no celular); no topo o aviso chegava depois da lista e
+  empurrava TODAS as conversas 49px para baixo, debaixo do cursor (clique na conversa errada).
+  No rodapé só a área de rolagem encolhe. Era também a causa-raiz do "flake" documentado de
+  `audit-local-mock › composer mantém teclado…` no desktop (o hover da linha se perdia com o
+  salto e o chevron não recebia o clique) — agora passa de forma estável. Ícone lucide
+  `TriangleAlert` no lugar do emoji ⚠️.
+- **e2e atualizados (seletores velhos, não regressão):** `conversation-whatsapp-labels` usa
+  `getByRole("menuitem", …)` (o "Mais opções" virou menu de verdade); `audit-local-mock` procura o
+  diálogo `/^(Emojis|Figurinhas)$/` (o nome segue a aba desde 18/11) e "Criar figurinha" com
+  `exact: true`.
+
+### Revisão profunda + correções (27/11/2026)
+
+Revisão adversarial de 20 agentes sobre o diff premium (92 achados confirmados, 1 refutado),
+corrigidos em grupos de arquivos disjuntos e revisados de novo. Regras novas:
+
+- **Foco:** `MessageMenu` lembra quem abriu (teclado → volta ao chevron; mouse → composer;
+  toque → nada). `ConfirmDialog`, Tags, Dados da mensagem e Setor usam `useDialogFocus` (Tab
+  preso, foco devolvido; `getReturnFocus`/`returnFocusRef` como alternativa; `campoDoComposer()`
+  ignora o composer escondido pelo modo seleção). Diálogos empilhados: só o do TOPO prende o Tab.
+  Menu de anexos aberto por teclado não devolve o foco ao "+" quando o item abriu um modal.
+  Prévia de imagem: armadilha relê a raiz a cada uso e `.wa-composerStack` fica `inert`.
+  Visualizador: atalhos globais (Ctrl/Meta + tecla, "?") param em captura (com preventDefault).
+- **Toque:** fundo da folha da bolha, do ConfirmDialog e do menu de anexos fecha no `click` (não
+  no pointerdown) — senão o clique caía no que estava por baixo (ex.: seta de voltar). Emoji no
+  toque não foca o campo (não sobe o teclado); a posição do cursor é lembrada.
+- **Emoji:** grade monta 64 e depois 32 por fatia ociosa; chunk pré-carregado no ocioso/hover;
+  botões de emoji/figurinha são `button` (sem `role=listitem`).
+- **Busca na conversa:** Esc passa pela cadeia `ESCAPE_PANEL_ORDER` (sem listener próprio na
+  janela); a escolha mais recente vence (`selectSeqRef`); ↑/↓ não andam sobre resultados do termo
+  anterior; dock exige `CSS.supports('selector(:has(*))')`; Histórico abre à esquerda do dock;
+  datas "Hoje/Ontem/dia da semana"; recebidas assinadas com o nome do contato.
+- **Cabeçalho:** identidade/meta com `overflow: clip` — o chip do setor NUNCA cobre a barra de
+  ações (encolhe até ícone; em larguras estreitas some e o setor fica em ⋯ → Transferir setor);
+  painel de setor ancorado ao chip; ConversaView passa `showToast` ao cabeçalho (sucesso vira
+  snack); erro de Transferir/Aguardar aparece DENTRO do modal (o toast global ficava sob o blur);
+  voltar durante o POST fecha o modal; data mínima de Aguardar no fuso da empresa
+  (`src/atendimento/prazoDataMinima.js`, nunca UTC); modal Transferir ancorado no topo (não pula
+  ao filtrar); seta do Encerrar e do Enviar com alvo ≥32–36px no toque.
+- **Thread (visual):** hora/tiques flutuam no fim da última linha (float dentro de flow-root);
+  foto/vídeo ≤640px limitados à largura da trilha (nada cortado à direita); cartões de
+  documento/contato/localização/produto ≥4,5:1 no escuro; selo de hora sobre foto sem legenda
+  `rgba(0,0,0,.55)`; snack do desktop ancorado ao topo real do composer (`anchor()` dentro de
+  `@supports`); fallbacks de movimento reduzido com `!important`; Abrir/Salvar como ≥40px no
+  toque; chips de velocidade do áudio em linha própria até 899px (só CSS — AudioWavePlayer
+  intocado); iniciais SÓ com letras via `avatarInitials` (`src/utils/avatarColor.js`, '' → ícone
+  de pessoa); nomes de remetente em grupo coloridos por pessoa (`color-mix(in oklch, …)`), sem
+  dois-pontos.
+- **Envio:** aviso `beforeunload` só enquanto algum upload ainda tem bytes a subir
+  (`hasPendingUploadBytes()` em `uploadProgressStore`); Pix mostra "Chave Pix enviada" e ignora
+  novo toque por 4s na mesma conversa; lote de documentos diz "Cancelar todos (N)".
+- **Lista:** `listLoadFailed` mostra "Não foi possível carregar as conversas" + "Tentar novamente"
+  (nunca "Nenhuma conversa encontrada"/carregando eterno); erros via
+  `src/utils/friendlyApiError.js` (nunca `e.message` cru); bloquear/desbloquear com ConfirmDialog
+  e só UMA das duas ações (`knownBlockState` local até o backend mandar `bloqueado`); "Limpar
+  mensagens" em vermelho; ícones lucide no menu e nos indicadores da linha; número internacional
+  salvo como nome não vira número BR; limpar a busca e redigitar o mesmo termo busca de novo;
+  "Abrindo…" não some no hover de "Sem conversa"; filtro de atendente vira ícone ≤440px.
+- **e2e:** `audit-local-mock` procura o emoji como `button`.
+
+### Restos cruzados — 2.ª rodada (28–29/11/2026)
+
+- **Seta do cabeçalho:** `closeSelectedConversation({ preferHistoryBack })` chama
+  `voltarAlemDasCamadas()` — sai da conversa num toque com qualquer camada registrada aberta
+  (um só `history.go(-k)`); sem camada, `back()` simples. O Voltar do Android continua fechando
+  só a camada.
+- **Camadas com Voltar próprio:** o modal Encaminhar (`'forward'`), o menu "Como encerrar?"
+  (`'encerrar'`) e o Enviar contato (`'shareContact'`) registram o seu `useMobileOverlayBack`.
+  Escolher uma opção ou enviar consome a entrada (o Voltar seguinte sai da conversa, sem toque
+  morto).
+- **Foco que cai no `<body>` quando uma camada fecha:** `src/atendimento/devolverFocoSeSolto.js`
+  (`devolverFocoSeSolto(() => [destinos…])`) — num rAF, SÓ com ponteiro fino e SÓ se o foco
+  estiver solto; destinos resolvidos dentro do frame (o composer que reaparece no mesmo commit
+  conta). Usado por busca (Esc/X), seleção (X/Esc/apagar), Encaminhar, Enviar contato e barra
+  de ações (Encerrar/Reabrir → composer, nunca o botão novo). No toque não faz nada (subiria o
+  teclado).
+- **Menu com fundo transparente:** o handler de `touchstart`/`mousedown` do documento NÃO fecha o
+  menu quando o alvo está dentro do próprio fundo — quem fecha é o `click` do fundo. Senão o fundo
+  desmonta antes do clique e o toque cai no que está embaixo (a seta de voltar fechava a
+  conversa; uma foto abria o visualizador). Vale para `.wa-attachBackdrop` e
+  `.wa-atendToolbar-backdrop` (⋯ da barra de ações). O ⋯ do cabeçalho já estava protegido (o
+  fundo fica dentro do `moreMenuWrapRef`).
+- **Esc no Encaminhar aberto sobre a seleção** fecha só o modal (`closeForward`), como o X e o
+  Voltar do celular; o foco volta ao botão que o abriu e o Esc seguinte sai da seleção.
+  `buildEscapeEntries` usa `actions.closeForward` quando `forwardOpen` (sem ele, comportamento
+  antigo). Regressão: `scripts/test-conversa-escape-order.mjs` cenário 7.
+- **Erros nunca crus, também nos avisos globais:** `src/api/http.js` usa `apiServerMessage(err)`
+  nos toasts de 403/5xx (texto de banco, stack ou HTML cai no texto padrão);
+  `AtendimentoActions` usa `friendlyErrorMessage`/`apiServerMessage`/`isApiTimeoutError`/
+  `isApiNetworkError` (sem helpers próprios; "a tela está sendo atualizada" só quando o refresh
+  rodou de fato); `useGroupWhatsapp`, `conversaStore` (abrir), `useConversationThreadActions`,
+  `SidebarCliente` e `formatForwardHttpError` idem. `friendlyApiError.textoLegivel`: 240
+  caracteres para corpo cru, 600 para os campos `error`/`message` do JSON (mensagem real longa do
+  backend passa), e stack trace (`\n\s+at\s`) é recusado.
+- **Abrir conversa que falha no DESKTOP** mostra o cartão "Não foi possível abrir a conversa" +
+  "Tentar novamente": o gate de `ConversaView` mostra o cartão quando `loadError && !loading` e
+  não há mensagens (o store guarda a casca da conversa, então o ramo `!conversa` do corpo nunca
+  disparava e aparecia "Sem mensagens salvas ainda"). Com mensagens em cache a thread segue
+  legível.
+- **ConfirmDialog em "Excluir contato" e "Sair do grupo"** (acabou `window.confirm` no
+  atendimento). "Recarregar página" pergunta antes quando há upload com bytes a subir
+  (`ChatListHeaderBar`; usa um patch temporário de `BeforeUnloadEvent.prototype` para não
+  disparar o aviso nativo — TODO: one-shot `permitirProximaSaidaSemAviso()` no
+  `uploadProgressStore`).
+- **Textos do Encaminhar:** plurais de verdade ("1 de 10 selecionado", "Encaminhar para 1
+  destino", "Encaminhado para 2 conversas"); destino que falhou é NOMEADO (nome salvo, senão
+  telefone por `formatPhoneForDisplay` — nunca a máscara de digitação BR em número estrangeiro —,
+  senão "contato sem nome"/"grupo sem nome"; `lid:` nunca conta como nome; nunca `#id`).
+  `SidebarGrupo`: "1 participante".
+- **Falha de envio de mídia = UMA linha acima do botão em TODOS os tipos**, inclusive áudio:
+  `ConversaBubbleShell` calcula `audioRetryHint` (só com player) → `BubbleTypedContent` →
+  `AudioMessage` (`retryHint`) → `MessageRetry variant="audio" hint`. Mensagem aceita pelo
+  provedor continua com "Enviada — o WhatsApp não confirmou a entrega".
+- **Separador de dia relativo:** `DaySeparator` usa `rotuloDiaRelativo` (Hoje / Ontem / dia da
+  semana / dd/mm/aaaa, fuso da empresa); um timer compartilhado só roda com separador montado e
+  vira o rótulo à meia-noite. A busca da conversa recebe `contactName` do cabeçalho (some em
+  grupo).
+- **Avatar sem letras = ícone de pessoa** também no visualizador de mídia e no mini-avatar do
+  cartão de contato da lista (nunca "?").
+- **Snack no desktop sem `anchor()`:** fallback em JS (só >640px) com a mesma conta do CSS
+  (`bottom = altura da janela − topo do composer + 14px`); com suporte nativo nenhum estilo
+  inline.
+- **Hora no canto da bolha (A1-07):** a faixa vazia de 36px à direita acabou; no hover o chevron
+  cobre o canto (o caret nunca encosta na hora/texto). Rótulo do atendente (pílula) no topo
+  guarda 28px à direita só com mouse; cartão de link tem padding simétrico (inclusive em tela de
+  toque 641–739px). **A2-02:** foto/vídeo entre 641–880px cabem na bolha
+  (`container-type: inline-size` só ≥641px, onde a thread é sempre virtualizada).
+- **Conhecido, não corrigido:** excluir contato com sucesso no celular deixa um Voltar morto
+  (`setSelectedId(null)` direto, anterior a esta rodada); depois de confirmar a exclusão o foco
+  cai no `<body>` por um instante (botão desabilitado).

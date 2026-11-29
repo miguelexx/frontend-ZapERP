@@ -36,6 +36,7 @@ export default function BubbleTypedContent({
   handleMediaPointerUp,
   handleMediaClick,
   retry,
+  audioRetryHint = "",
   offlineAudioDisponivel = false,
   estaOffline = false,
 }) {
@@ -132,6 +133,7 @@ export default function BubbleTypedContent({
         isRetrying={retry.isRetrying}
         onRetry={retry.onRetry}
         retry={retry}
+        retryHint={audioRetryHint}
         offlineAudioDisponivel={offlineAudioDisponivel}
         estaOffline={estaOffline}
       />

@@ -6,6 +6,11 @@ import { buildAudioRetryPayload, buildRetryPayload } from "../utils/bubbleRetry"
  * Nesse caso a mensagem provavelmente FOI entregue — anunciar "não foi possível enviar" leva
  * o atendente a reenviar e duplicar no cliente. O botão continua disponível (às vezes ela
  * realmente não chegou), mas o texto deixa o risco explícito.
+ *
+ * `hint` (27/11/2026, R1-06): troca a frase padrão por uma linha mais precisa — a mídia local
+ * recusada passa "Não foi possível enviar: {motivo}", numa linha só, acima do botão (antes eram
+ * duas linhas: o motivo e, embaixo, a frase genérica). `hideHint` esconde a linha de aviso.
+ * No áudio (variant="audio", só o botão), o `hint` — quando vier — entra numa linha acima dele.
  */
 export default function MessageRetry({
   variant = "default",
@@ -13,6 +18,8 @@ export default function MessageRetry({
   onRetry,
   payload,
   aceitoPeloProvedor = false,
+  hint = "",
+  hideHint = false,
 }) {
   const label = isRetrying
     ? "Reenviando…"
@@ -21,12 +28,13 @@ export default function MessageRetry({
       : "Tentar novamente";
   const aviso = aceitoPeloProvedor
     ? "Enviada — o WhatsApp não confirmou a entrega"
-    : "Não foi possível enviar";
+    : String(hint || "").trim() || "Não foi possível enviar";
   const tituloBotao = aceitoPeloProvedor
     ? "O WhatsApp aceitou esta mensagem; reenviar pode duplicá-la para o cliente"
     : label;
   if (variant === "audio") {
-    return (
+    const avisoAudio = !hideHint && !aceitoPeloProvedor ? String(hint || "").trim() : "";
+    const botao = (
       <button
         type="button"
         className="wa-msgRetryBtn wa-audioRetryBtn"
@@ -43,16 +51,27 @@ export default function MessageRetry({
         <span aria-hidden="true">↻</span> {label}
       </button>
     );
+    if (!avisoAudio) return botao;
+    return (
+      <div className="wa-msgRetryWrap wa-msgRetryWrap--audio">
+        <div className="wa-msgRetryHint" role="status">
+          {avisoAudio}
+        </div>
+        {botao}
+      </div>
+    );
   }
 
   return (
     <div className="wa-msgRetryWrap">
-      <div
-        className={`wa-msgRetryHint ${aceitoPeloProvedor ? "wa-msgRetryHint--naoConfirmada" : ""}`}
-        role="status"
-      >
-        {aviso}
-      </div>
+      {hideHint ? null : (
+        <div
+          className={`wa-msgRetryHint ${aceitoPeloProvedor ? "wa-msgRetryHint--naoConfirmada" : ""}`}
+          role="status"
+        >
+          {aviso}
+        </div>
+      )}
       <button
         type="button"
         className="wa-msgRetryBtn"

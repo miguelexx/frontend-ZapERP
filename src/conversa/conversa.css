@@ -3463,7 +3463,12 @@ html:not([data-theme="dark"]) .wa-bubble-in .wa-bubble-text a {
 
   min-width:auto;
 
-  padding:5px 36px 5px 8px;
+  /* A1-07 (28/11/2026): sem a calha de 36px à direita — hora e tiques no canto inferior
+     direito, como no WhatsApp. A setinha de opções (hover/foco, só no desktop) cobre o canto
+     superior direito com um degradê da cor da própria bolha (`.hasInlineMeta >
+     .wa-msgMenuBtn--top`, junto das regras do menu). No celular/tablet compacto nem existe
+     setinha: a calha era só espaço vazio. */
+  padding:5px 8px;
 }
 
 /*
@@ -3483,10 +3488,20 @@ html:not([data-theme="dark"]) .wa-bubble-in .wa-bubble-text a {
 
 .wa-bubble-textInline > .wa-inlineMeta{
   float:right;
-  /* 6px de cima aproxima o pé da hora da base da linha (linha ~20px, hora ~11px); o −4px de
-     baixo evita que a hora estique a última linha quando cabe nela. */
-  margin:6px 0 -4px 8px;
+  /* Hora no PÉ da última linha, um pouco abaixo da base do texto, como no WhatsApp (A1-07,
+     28/11/2026). Conta: 8px de cima + 11px de hora + 0 embaixo = 19px ≤ 19,9px da linha, então
+     a hora que cabe na última linha não estica a bolha. Quando NÃO cabe e desce, ela ocupa
+     19px (quase uma linha) e fica a 6px da borda de baixo — antes (6px/−4px) ficava a 2px.
+     Os 2px a mais em relação à linha de base afastam a hora da setinha de opções, que sem a
+     calha passou a cobrir o canto superior direito. */
+  margin:8px 0 0 8px;
   position:relative;
+}
+
+/* O selo "Editada" (pílula de 15px) não pode crescer a caixa da hora além dos 11px da conta
+   acima: sobra 2px em cima e embaixo, só no desenho. */
+.wa-bubble-textInline > .wa-inlineMeta .wa-bubble-edited{
+  margin-block:-2px;
 }
 
 .wa-bubble-textInline > .wa-link{
@@ -6306,11 +6321,13 @@ svg.wa-bubble-contactPersonIcon {
 
 /*
  * Bolha que carrega o cartão: padding mínimo, para o cartão encostar nas bordas como no
- * WhatsApp. O texto, o nome do remetente e a resposta citada recuperam o respiro próprio —
- * e o texto mantém a faixa reservada à direita para hora + tiques (meta inline).
+ * WhatsApp. O texto, o nome do remetente e a resposta citada recuperam o respiro próprio.
+ * A1-07 (28/11/2026): o texto perdeu a faixa de 34px à direita — a hora flutua no fim da última
+ * linha e fica no canto, como nas bolhas de texto (antes ficava a 37px da borda). A setinha
+ * fica no topo (sobre o cartão ou o rótulo), longe da linha do texto.
  */
 .wa-bubble:has(.wa-linkPrev) { padding: 3px 3px 4px; }
-.wa-bubble:has(.wa-linkPrev) .wa-bubble-text { padding: 3px 34px 2px 7px; }
+.wa-bubble:has(.wa-linkPrev) .wa-bubble-text { padding: 3px 7px 2px 7px; }
 .wa-bubble:has(.wa-linkPrev) .wa-bubble-remetente { gap: 0; }
 .wa-bubble:has(.wa-linkPrev) .wa-bubble-remetente-nome,
 .wa-bubble:has(.wa-linkPrev) .wa-bubble-fwd-badge,
@@ -7771,6 +7788,42 @@ html:not([data-theme="dark"]) .wa-bubble-out .wa-audioPlayer {
   transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
+/*
+ * Foto/vídeo no desktop estreito e no tablet (A2-02, 28/11/2026). Com lista e conversa lado a
+ * lado (641–880px, iPad em pé) a moldura saía de tetos fixos (340px na foto, 34vw no vídeo) e a
+ * bolha de `min(78%, 560px)` da LINHA: a foto passava da bolha 114px a 641px, 31px a 768px, e a
+ * legenda era cortada. A linha vira container (inline-size) e a moldura ganha mais um teto,
+ * 78% da linha − 8px (padding 3+3 e borda 1+1 da bolha) = exatamente o miolo da bolha.
+ * Proporção (`--wa-media-ar`), memória da forma e deslize da abertura não mudam: a altura segue
+ * saindo de largura ÷ proporção, numa largura que cabe — resolvida no mesmo layout, sem medição
+ * extra. Só ≥641px: ali a thread é sempre virtualizada e cada linha já está num wrapper com
+ * transform (que já contém `fixed` e empilha), então o `contain: layout` do container não muda
+ * posição nem empilhamento de nada. O celular tem a sua fórmula nos blocos ≤640px.
+ */
+@supports (width: 1cqw) {
+  @media (min-width: 641px) {
+    .wa-row-in,
+    .wa-row-out {
+      container-type: inline-size;
+    }
+
+    .wa-bubble.image-message .wa-bubble-imgLink {
+      --wa-media-max-w: min(340px, calc(100vw - 56px), calc(78cqw - 8px));
+      max-width: min(420px, calc(100vw - 72px), calc(78cqw - 8px));
+    }
+
+    .wa-bubble-videoLink {
+      --wa-media-max-w: min(380px, calc(100vw - 72px), calc(78cqw - 8px));
+    }
+
+    /* Vídeo COM legenda tem teto próprio em px/vw (regra `:has(.wa-bubble-caption)` mais abaixo):
+       mesmo teto da moldura, com seletor mais específico para valer aqui. */
+    .wa-row .wa-bubble.wa-bubble-video:has(.wa-bubble-caption) .wa-bubble-videoLink {
+      max-width: var(--wa-media-max-w);
+    }
+  }
+}
+
 /* Reserva a área do vídeo antes de o browser ler os metadados do Blob.
    Sem isto a bolha nasce com altura zero e expande depois, deslocando a conversa. */
 .wa-bubble-videoLink.isOptimistic {
@@ -8325,6 +8378,81 @@ html:not([data-theme="dark"]) .wa-bubble-out .wa-audioPlayer {
   }
   .wa-bubble:not(.wa-bubble--mobileUx) .wa-msgMenuBtn--top {
     transform: none;
+  }
+}
+
+/*
+ * Setinha de opções na bolha de TEXTO, sem calha reservada (A1-07, 28/11/2026). Fica por cima
+ * do canto superior direito: o fundo herda a cor da bolha (claro, escuro, nota, modo simples,
+ * destaque) e a máscara é sólida em volta da seta e esmaece para dentro — o fim da 1.ª linha
+ * some sob ela só enquanto está visível, como no WhatsApp Web. A seta sobe para o topo
+ * (y≈7–10px): numa bolha de uma linha a hora/tiques (y≈14–25px) cruzam a parte de baixo da
+ * caixa do botão, mas são pintados POR CIMA dele (vêm depois no DOM e ambos são posicionados) e a
+ * seta não encosta neles. 22px de altura não alcançam a 2.ª linha do texto, e o centro do botão
+ * (y≈12) fica 2px acima da hora/tiques (y=14) — o clique no meio da caixa sempre cai no botão.
+ */
+.wa-bubble.hasInlineMeta > .wa-msgMenuBtn--top {
+  top: 0 !important;
+  right: 0 !important;
+  width: 44px !important;
+  height: 22px !important;
+  min-width: 44px !important;
+  min-height: 22px !important;
+  padding: 0 5px 0 0 !important;
+  -webkit-mask-image: radial-gradient(44px 22px at 100% 0%, #000 62%, rgba(0, 0, 0, 0.6) 80%, transparent 100%);
+          mask-image: radial-gradient(44px 22px at 100% 0%, #000 62%, rgba(0, 0, 0, 0.6) 80%, transparent 100%);
+}
+
+/* A hora (texto) deixa o clique passar para a setinha que fica atrás dela na bolha de uma linha;
+   tiques, "Editada" e selos continuam com o próprio título (Lida, Entregue…) ao passar o mouse. */
+.wa-bubble-textInline > .wa-inlineMeta {
+  pointer-events: none;
+}
+
+.wa-bubble-textInline > .wa-inlineMeta :is(.wa-ticks, .wa-bubble-edited, .wa-inlineMeta-badge) {
+  pointer-events: auto;
+}
+
+.wa-bubble.hasInlineMeta > .wa-msgMenuBtn--top:hover .wa-msgMenuBtn-caret,
+.wa-bubble.hasInlineMeta > .wa-msgMenuBtn--top.isOpen .wa-msgMenuBtn-caret {
+  transform: translateY(1px);
+}
+
+/* Foco de teclado: anel em volta da seta, dentro da parte sólida da máscara. O anel da caixa
+   inteira (44×26) cruzava a hora na bolha de uma linha. */
+.wa-bubble.hasInlineMeta > .wa-msgMenuBtn--top:focus-visible {
+  outline: none;
+}
+
+.wa-bubble.hasInlineMeta > .wa-msgMenuBtn--top:focus-visible .wa-msgMenuBtn-caret {
+  outline: 2px solid var(--ds-focus-ring);
+  outline-offset: -2px;
+  border-radius: 50%;
+}
+
+/* Toque fora do modo compacto (tablet 641–739px, tela touch larga): ali a setinha fica SEMPRE
+   visível (regra acima) — mantém a calha, senão cobriria o fim da 1.ª linha o tempo todo.
+   Bolha com cartão de link fica de fora: o padding dela é 3px (o cartão encosta nas bordas) e a
+   setinha mora sobre o cartão — a calha aqui deixava o cartão torto (3px de um lado, 36px do
+   outro). */
+@media (pointer: coarse) {
+  .wa-bubble.hasInlineMeta:not(.wa-bubble--mobileUx) {
+    padding-right: 36px;
+  }
+
+  .wa-bubble.hasInlineMeta:not(.wa-bubble--mobileUx):has(.wa-linkPrev) {
+    padding-right: 3px;
+  }
+}
+
+/* Rótulo do atendente (pílula) como 1.º item da bolha de texto: a setinha, ao aparecer no hover,
+   cobria o fim da pílula (36px; antes da A1-07, 5px) e a cortava. Só esta linha reserva o canto —
+   a hora continua no canto de baixo. Só onde a setinha aparece no hover (mouse); no toque fora do
+   modo compacto a calha acima já afasta tudo. */
+@media not all and (pointer: coarse) {
+  .wa-bubble.hasInlineMeta:not(.wa-bubble--mobileUx) > .wa-bubble-body > .wa-bubble-atendente:first-child {
+    margin-inline-end: 28px;
+    max-width: calc(100% - 28px);
   }
 }
 
@@ -17527,6 +17655,17 @@ svg.wa-bubble-badge {
   max-width: none;
   box-sizing: border-box;
   padding-right: 62px;
+}
+
+/* R1-06 (28/11/2026): na recusa, a linha "Não foi possível enviar: {motivo}" mora no aviso do
+   "Tentar novamente" — mesmo truque acima para ela não alargar a bolha de foto, vídeo,
+   figurinha ou documento (um motivo longo deixava o vídeo de 236px numa bolha de 544px); o
+   texto quebra na largura da mídia. O botão fica à esquerda, longe do chip da hora. */
+.wa-bubble:is(.wa-bubble-media, .wa-bubble-video, .wa-bubble-fileWrap) .wa-msgRetryWrap {
+  width: 0;
+  min-width: 100%;
+  max-width: none;
+  box-sizing: border-box;
 }
 
 .wa-local-media-notice--erro {

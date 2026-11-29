@@ -37,6 +37,7 @@ function ConversaViewOverlays({
   conversaId,
   closeMessageSearch,
   handleSelectMessageSearchResult,
+  contactName,
   isGroup,
   podeTransferirSetor,
   showTransferirSetor,
@@ -198,6 +199,9 @@ function ConversaViewOverlays({
         conversaId={conversaId}
         onClose={closeMessageSearch}
         onSelectResult={handleSelectMessageSearchResult}
+        /* A1-15: nome do cabeçalho para assinar as recebidas (opcional — sem ele o painel lê o
+           nome da conversa na store). Grupo nunca: cada mensagem traz o participante. */
+        contactName={isGroup ? undefined : contactName}
       />
       {!isGroup && podeTransferirSetor && (
         <ConversaSetorPanel

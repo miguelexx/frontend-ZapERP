@@ -24,17 +24,17 @@ export default function SavedRepliesPanel({
       </div>
       <div className="wa-savedRepliesPanel-body">
         {loading ? (
-          <div className="wa-muted">Carregando...</div>
+          <div className="wa-muted">Carregando…</div>
         ) : error ? (
           <div className="wa-muted" role="status">{error}</div>
         ) : replies.length === 0 ? (
           <div className="wa-muted wa-savedRepliesPanel-empty">
             {allReplies.length === 0 ? (
               <>
-                <p>Nenhuma resposta salva pessoal.</p>
+                {/* A3-08 (27/11/2026): sem o jargão "pessoal" nem o aviso sobre o Bot em IA. */}
+                <p>Você ainda não tem respostas salvas.</p>
                 <p className="wa-savedRepliesPanel-empty-hint">
-                  Cadastre em <strong>Configurações → Respostas salvas</strong> (não confundir com
-                  &quot;Respostas automáticas&quot; do Bot em IA).
+                  Crie as suas em <strong>Configurações → Respostas salvas</strong>.
                 </p>
               </>
             ) : (

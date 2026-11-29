@@ -304,11 +304,18 @@ function AttachmentMenu({
         ? portal && typeof document !== "undefined"
           ? createPortal(
               <>
+                {/*
+                 * O "toque fora" do documento (touchstart) fechava o menu antes do clique: o fundo
+                 * perdia o pointer-events e o toque atravessava para o que estava por baixo (a
+                 * seta do cabeçalho fechava a conversa junto). O fundo fecha sozinho, no clique,
+                 * e ainda "engole" o toque (27/11/2026).
+                 */}
                 <button
                   type="button"
                   className="wa-attachBackdrop wa-attachBackdrop--portal"
                   aria-label="Fechar opções de anexo"
                   onClick={onClose}
+                  onTouchStart={(e) => e.stopPropagation()}
                   style={!open ? { pointerEvents: "none" } : undefined}
                 />
                 <div

@@ -2,8 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconX, IconUsersPlus } from "@tabler/icons-react";
 import ContatosPicker from "../../components/ContatosPicker";
+import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
 
 const soDigitos = (s) => String(s || "").replace(/\D/g, "");
+
+/** Plural de verdade (A3-08): "1 dia" / "3 dias", nunca "dia(s)". */
+const plural = (n, um, varios) => (Number(n) === 1 ? um : varios);
 
 /**
  * Modal de adição em massa a um grupo EXISTENTE. Reusa a fila protegida (ritmo conservador).
@@ -16,7 +20,11 @@ export default function GrupoBulkAddModal({ open, onClose, group }) {
   const [ops, setOps] = useState([]);
   const [convidando, setConvidando] = useState(null);
   const timerRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  /* Celular: o "voltar" fecha só este modal, não o painel do grupo por baixo. */
+  useMobileOverlayBack(Boolean(open), () => onCloseRef.current?.(), "grupoBulkAdd");
 
   /** Números que o WhatsApp recusou adicionar — são os que valem convite. */
   const numerosRecusados = useCallback((op) => {
@@ -51,7 +59,13 @@ export default function GrupoBulkAddModal({ open, onClose, group }) {
     if (!open) return;
     refreshOps();
     timerRef.current = setInterval(refreshOps, 5000);
-    const onKey = (e) => { if (e.key === "Escape" && !busy) onClose?.(); };
+    // Esc é deste modal: não deixa o atalho global da conversa fechar também o painel do grupo.
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!busy) onClose?.();
+    };
     document.addEventListener("keydown", onKey, true);
     return () => { clearInterval(timerRef.current); document.removeEventListener("keydown", onKey, true); };
   }, [open, refreshOps, busy, onClose]);
@@ -96,13 +110,15 @@ export default function GrupoBulkAddModal({ open, onClose, group }) {
           {resultado ? (
             <div style={{ fontSize: 13, background: "var(--ds-success-soft, rgba(22,163,74,0.12))", color: "var(--ds-text-secondary,#334155)", padding: "10px 12px", borderRadius: 10 }}>
               <b style={{ color: "var(--ds-success, #16a34a)" }}>{resultado.total || 0} na fila.</b>
-              {resultado.ignorados ? ` ${resultado.ignorados} já estavam no grupo.` : ""}
+              {resultado.ignorados
+                ? ` ${resultado.ignorados} já ${plural(resultado.ignorados, "estava", "estavam")} no grupo.`
+                : ""}
               {/* `diasEstimados` é ceil(total/porDia): para 1 contato dava "~1 dia(s)" e assustava.
-                  Só vale dizer "dias" quando passa do que cabe num dia. */}
+                  Só vale falar em dias quando passa do que cabe num dia. */}
               {resultado.total > 0 && resultado.eta?.porDia > 0
                 ? (resultado.total <= resultado.eta.porDia
                   ? " Começa em instantes."
-                  : ` ~${resultado.eta.diasEstimados} dia(s).`)
+                  : ` Deve levar cerca de ${resultado.eta.diasEstimados} ${plural(resultado.eta.diasEstimados, "dia", "dias")}.`)
                 : ""}
             </div>
           ) : null}
@@ -114,12 +130,15 @@ export default function GrupoBulkAddModal({ open, onClose, group }) {
                 const total = Number(op.total) || 0;
                 const done = (Number(op.concluidos) || 0) + (Number(op.falhados) || 0);
                 const pct = total ? Math.round((done / total) * 100) : 0;
-                const label = op.status === "pausada" ? "Pausada" : op.status === "concluida" ? "Concluída" : op.status === "concluida_com_erros" ? "Concluída c/ erros" : op.status === "cancelada" ? "Cancelada" : "Em andamento";
+                const label = op.status === "pausada" ? "Pausada" : op.status === "concluida" ? "Concluída" : op.status === "concluida_com_erros" ? "Concluída com erros" : op.status === "cancelada" ? "Cancelada" : "Em andamento";
                 const ativa = op.status === "em_execucao" || op.status === "pausada";
                 return (
                   <div key={op.id} style={{ border: "1px solid var(--ds-border,#e2e8f0)", borderRadius: 10, padding: "10px 12px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}>
-                      <span>{done}/{total} · {op.concluidos || 0} ok · {op.falhados || 0} falha</span>
+                      <span>
+                        {done}/{total} · {op.concluidos || 0} ok · {op.falhados || 0}{" "}
+                        {plural(op.falhados || 0, "falha", "falhas")}
+                      </span>
                       <span style={{ fontWeight: 600 }}>{label}</span>
                     </div>
                     <div style={{ height: 7, borderRadius: 999, background: "var(--ds-surface-3,#e2e8f0)", overflow: "hidden", margin: "6px 0" }}>
@@ -162,7 +181,11 @@ export default function GrupoBulkAddModal({ open, onClose, group }) {
         <div className="wa-modal-foot" style={{ display: "flex", justifyContent: "flex-end", gap: 10, padding: "12px 16px", borderTop: "1px solid var(--ds-border,#e2e8f0)" }}>
           <button type="button" className="wa-btn" onClick={() => onClose?.()} disabled={busy}>Fechar</button>
           <button type="button" className="wa-btn wa-btn-primary" onClick={enfileirar} disabled={busy || !phones.length}>
-            {busy ? "Enfileirando…" : `Adicionar ${phones.length || ""}`}
+            {busy
+              ? "Enfileirando…"
+              : phones.length
+                ? `Adicionar ${phones.length} ${plural(phones.length, "contato", "contatos")}`
+                : "Adicionar"}
           </button>
         </div>
       </div>

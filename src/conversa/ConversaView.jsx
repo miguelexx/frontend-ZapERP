@@ -3382,6 +3382,7 @@ function ConversaViewBody() {
           closeClienteSide: () => setShowClienteSide(false),
           closeTimeline: () => setShowTimeline(false),
           closeTags: () => setTagsOpen(false),
+          closeForward,
           dismissSelectionOverlay,
           clearEdit: exitEditMode,
           clearReply: () => setReplyTo(null),
@@ -3413,6 +3414,7 @@ function ConversaViewBody() {
     tagsOpen,
     forwardOpen,
     selectMode,
+    closeForward,
     dismissSelectionOverlay,
     editingMessage,
     exitEditMode,
@@ -4090,6 +4092,7 @@ function ConversaViewBody() {
         />
 
         <ConversaViewOverlays
+          contactName={nome}
           toast={toast}
           onToastClose={closeToast}
           messageSearchOpen={messageSearchOpen}
@@ -4515,11 +4518,12 @@ function ConversaViewBody() {
 export default function ConversaView() {
   // `hasConversa` booleano em vez do objeto: o gate só precisa saber se existe —
   // assinar o objeto re-renderizava o wrapper a cada patchConversa.
-  const { loading, selectedId, hasConversa, loadError, carregarConversa } = useConversaStore(
+  const { loading, selectedId, hasConversa, hasMensagens, loadError, carregarConversa } = useConversaStore(
     (s) => ({
       loading: s.loading,
       selectedId: s.selectedId,
       hasConversa: !!s.conversa,
+      hasMensagens: (s.mensagens?.length || 0) > 0,
       loadError: s.loadError,
       carregarConversa: s.carregarConversa,
     }),
@@ -4531,7 +4535,13 @@ export default function ConversaView() {
     return null;
   }
 
-  if (headerCompact && loadError && !loading) {
+  /*
+   * Falha ao abrir: o store guarda a "casca" da conversa (vinda da lista), então no desktop o
+   * ramo `!conversa` do corpo nunca mostrava o erro — aparecia "Sem mensagens salvas ainda",
+   * como se a conversa fosse vazia (29/11/2026). Desktop mostra o mesmo cartão quando não há
+   * nenhuma mensagem para exibir; com mensagens em cache, o thread continua legível.
+   */
+  if (selectedId && loadError && !loading && (headerCompact || !hasMensagens)) {
       return (
       <div className="wa-empty">
         <div className="wa-empty-card">

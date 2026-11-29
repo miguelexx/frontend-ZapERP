@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import api from "../api/http";
+import { useMobileOverlayBack } from "./useMobileOverlayBack";
 import "./encerrarSplit.css";
 
 /*
@@ -107,6 +108,9 @@ export default function EncerrarSplitButton({ mainButton, busy, onChoose, compan
       window.requestAnimationFrame(() => caretRef.current?.focus?.({ preventScroll: true }));
     }
   }, []);
+  const fecharPeloVoltar = useCallback(() => close(false), [close]);
+  // Celular: o "voltar" fecha o menu "Como encerrar?", não a conversa (A2-04).
+  useMobileOverlayBack(open, fecharPeloVoltar, "encerrar");
 
   const toggle = useCallback(() => {
     if (busy) return;

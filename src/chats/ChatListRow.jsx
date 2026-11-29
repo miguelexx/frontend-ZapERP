@@ -30,6 +30,7 @@ import {
 import ConversationActionMenuTrigger from "./ConversationActionMenuTrigger";
 import { getContactDisplay, lockCardAvatarUrl } from "./chatListDisplay";
 import { getAvatarImageSrc } from "../utils/avatarProxyUrl";
+import { avatarInitials } from "../utils/avatarColor";
 import { contactIdentitySignature } from "./chatContactIdentity";
 import { placeholderSnippetLabel } from "../conversa/bubble/utils/bubbleClassify";
 import {
@@ -608,19 +609,16 @@ function PreviewLine({ chat, audioDurationSec }) {
   if (tipo === "contact") {
     const meta = last?.contact_meta;
     const parsed = parseVCardMeta(txt) || {};
-    const nome = (meta?.nome && String(meta.nome).trim()) || parsed.nome || "Contato";
+    const nomeReal = (meta?.nome && String(meta.nome).trim()) || String(parsed.nome || "").trim();
+    const nome = nomeReal || "Contato";
     const telefone = meta?.telefone || parsed.telefone;
     // Mesma regra do avatar do card: foto de terceiro vai pelo proxy da API.
     const fotoPerfil = meta?.foto_perfil && String(meta.foto_perfil).trim().startsWith("http")
       ? getAvatarImageSrc(String(meta.foto_perfil).trim()) || null
       : null;
-    const iniciais = nome
-      .trim()
-      .split(/\s+/)
-      .map((s) => s[0])
-      .join("")
-      .toUpperCase()
-      .slice(0, 2) || "?";
+    /* Só letras (A3-06): um contato salvo como "(11) 98765-4321" dava "(9" na mini-foto. Sem
+       letra (ou sem nome) desenha o boneco, igual ao avatar do card. */
+    const iniciais = avatarInitials(nomeReal);
 
     return (
       <span className="chat-list-previewLine chat-list-previewLine--contact">
@@ -636,7 +634,9 @@ function PreviewLine({ chat, audioDurationSec }) {
               loading="lazy"
             />
           ) : (
-            <span className="chat-list-previewContactInitials" aria-hidden="true">{iniciais}</span>
+            <span className="chat-list-previewContactInitials" aria-hidden="true">
+              {iniciais || <IconePessoaAvatar size={13} />}
+            </span>
           )}
           <span className="chat-list-previewContactText" title={telefone ? formatPhonePreview(telefone) : nome}>
             {atendentePrefix}{nome}
@@ -800,7 +800,7 @@ function IconeGrupoAvatar() {
   );
 }
 
-function IconePessoaAvatar() {
+function IconePessoaAvatar({ size = 22 }) {
   /*
    * Contato sem nome (só o número): boneco genérico, como o avatar padrão do WhatsApp.
    * Antes era "#" — e as "iniciais" de um telefone formatado davam "(1". Mesmo traço
@@ -808,12 +808,12 @@ function IconePessoaAvatar() {
    */
   return (
     <svg
-      width="22"
-      height="22"
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={size < 16 ? 2.1 : 1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"

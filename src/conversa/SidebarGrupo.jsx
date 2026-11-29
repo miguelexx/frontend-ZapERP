@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNotificationStore } from "../notifications/notificationStore";
+import ConfirmDialog from "../components/feedback/ConfirmDialog";
 import { pickLoadedMediaSrcFromEvent } from "./utils/conversaViewHelpers";
 import { IconClose } from "./conversaViewIcons";
 import { useGroupWhatsapp } from "./hooks/useGroupWhatsapp";
@@ -51,11 +52,16 @@ export default function SidebarGrupo({
   const [editing, setEditing] = useState(false);
   const [photoError, setPhotoError] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  /* A3-03 (27/11/2026): "Sair" confirmava no window.confirm do navegador. */
+  const [confirmSairOpen, setConfirmSairOpen] = useState(false);
+  const sairBtnRef = useRef(null);
 
   const name = group.grupo?.name || conversa?.nome_grupo || "Grupo";
   const foto = group.grupo?.photo || conversa?.foto_grupo || null;
   const participants = Array.isArray(group.grupo?.participants) ? group.grupo.participants : [];
   const count = group.grupo?.participants_count || participants.length;
+  // Plural de verdade (A3-08): "1 participante", nunca "1 participantes".
+  const countLabel = count ? `${count} ${Number(count) === 1 ? "participante" : "participantes"}` : "";
   const canManage = Boolean(group.grupo?.canManage);
   const settings = group.grupo?.settings || {};
   const inviteLink = group.invite?.inviteLink || (group.invite?.inviteCode ? `https://chat.whatsapp.com/${group.invite.inviteCode}` : "");
@@ -63,6 +69,11 @@ export default function SidebarGrupo({
   useEffect(() => {
     setPhotoError(false);
   }, [foto, conversaId]);
+
+  // Trocou de grupo com a pergunta aberta: ela some (nunca sai do grupo errado).
+  useEffect(() => {
+    setConfirmSairOpen(false);
+  }, [conversaId]);
 
   const sorted = useMemo(() => {
     const rankW = (p) => (p.creator ? 0 : p.admin ? 1 : 2);
@@ -105,7 +116,7 @@ export default function SidebarGrupo({
             </span>
           </button>
           <h2 className="wa-sideCliente-profileName">{name}</h2>
-          <p className="wa-sideCliente-profileMeta">{count ? `${count} participantes` : "Grupo"}</p>
+          <p className="wa-sideCliente-profileMeta">{countLabel || "Grupo"}</p>
           <span className={`wa-sideCliente-pill wa-sideCliente-pill--${statusTone}`}>{statusLabel}</span>
         </section>
 
@@ -149,12 +160,12 @@ export default function SidebarGrupo({
                 {editing ? "Cancelar" : "Editar"}
               </button>
               <button
+                ref={sairBtnRef}
                 type="button"
                 className="wa-sideCliente-quickBtn"
                 disabled={!!group.busy}
-                onClick={() => {
-                  if (window.confirm("Sair deste grupo?")) group.leave();
-                }}
+                onClick={() => setConfirmSairOpen(true)}
+                aria-haspopup="dialog"
               >
                 Sair
               </button>
@@ -318,7 +329,7 @@ export default function SidebarGrupo({
         ) : null}
 
         <section className="wa-groupPeople" aria-label="Participantes">
-          <h3 className="wa-groupPeopleTitle">{count ? `${count} participantes` : "Participantes"}</h3>
+          <h3 className="wa-groupPeopleTitle">{countLabel || "Participantes"}</h3>
           {sorted.length === 0 && !group.loading ? (
             <p className="wa-sideCliente-muted">Nenhum participante listado ainda. Abra o grupo no celular se os nomes não aparecerem.</p>
           ) : null}
@@ -357,6 +368,26 @@ export default function SidebarGrupo({
         </section>
       </div>
       <GrupoBulkAddModal open={bulkOpen} onClose={() => setBulkOpen(false)} group={group} />
+      <ConfirmDialog
+        open={confirmSairOpen && canManage}
+        title="Sair do grupo?"
+        confirmLabel="Sair do grupo"
+        danger
+        returnFocusRef={sairBtnRef}
+        onCancel={() => setConfirmSairOpen(false)}
+        onConfirm={() => {
+          setConfirmSairOpen(false);
+          group.leave();
+        }}
+      >
+        <p className="wa-sideCliente-confirmLead">
+          O número conectado sai do grupo <strong>{name}</strong> no WhatsApp.
+        </p>
+        <p className="wa-sideCliente-confirmText">
+          Novas mensagens do grupo deixam de chegar. Para voltar, um admin do grupo precisa
+          adicionar o número de novo.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

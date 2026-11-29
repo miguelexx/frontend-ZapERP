@@ -1,9 +1,50 @@
-import { memo } from "react";
+import { memo, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
 import ZapERPLogo from "../brand/ZapERPLogo";
 import { Icon } from "./chatListUiPrimitives";
 import { IconFileInvoice, IconRefresh, IconUserPlus, IconUsers, IconWorld } from "@tabler/icons-react";
 import useMotionPresence from "../components/ui/useMotionPresence";
+import ConfirmDialog from "../components/feedback/ConfirmDialog";
+import { hasPendingUploadBytes } from "../conversa/uploadProgressStore";
+
+/**
+ * Recarrega depois que o atendente JÁ confirmou no ConfirmDialog (A3-05, 27/11/2026). Sem isto o
+ * navegador ainda mostrava o "Sair do site?" nativo do aviso de upload (uploadProgressStore):
+ * duas perguntas para a mesma decisão.
+ *
+ * Como: durante ESTA saída, `preventDefault()`/`returnValue` do BeforeUnloadEvent viram no-op.
+ * Os ouvintes de `beforeunload` continuam rodando (rascunho salvo, gravação cancelada); só o
+ * pedido de diálogo deixa de valer. Um ouvinte "antes dos outros" não serve: medido no Chromium,
+ * o de captura no `window` roda DEPOIS do que o store registrou antes. Se a página não sair
+ * (navegador recusou), tudo volta ao normal em 4 s.
+ * TODO: trocar por uma API do uploadProgressStore ("libera a próxima saída") quando existir.
+ */
+function recarregarJaConfirmado() {
+  const proto = typeof window !== "undefined" ? window.BeforeUnloadEvent?.prototype : null;
+  let restaurar = null;
+  if (proto) {
+    try {
+      const pdAntes = Object.getOwnPropertyDescriptor(proto, "preventDefault");
+      const rvAntes = Object.getOwnPropertyDescriptor(proto, "returnValue");
+      Object.defineProperty(proto, "preventDefault", { configurable: true, writable: true, value() {} });
+      Object.defineProperty(proto, "returnValue", { configurable: true, get: () => "", set() {} });
+      restaurar = () => {
+        try {
+          if (pdAntes) Object.defineProperty(proto, "preventDefault", pdAntes);
+          else delete proto.preventDefault;
+          if (rvAntes) Object.defineProperty(proto, "returnValue", rvAntes);
+          else delete proto.returnValue;
+        } catch {
+          /* ignore */
+        }
+      };
+    } catch {
+      /* sem suporte: no pior caso aparece também o diálogo nativo */
+    }
+  }
+  if (restaurar) window.setTimeout(restaurar, 4000);
+  window.location.reload();
+}
 
 /**
  * `expanded`/`haspopup`/`controls` (A3-10): o "+" abre um menu e o de filtros abre um painel —
@@ -48,6 +89,44 @@ function ChatListHeaderBar({
   onOpenOrcamentoAvulso,
 }) {
   const motion = useMotionPresence(showNovoMenu);
+  /* "Recarregar página" com foto/vídeo/documento ainda subindo: pergunta aqui dentro antes de
+     derrubar o envio (antes era um clique e o arquivo sumia; o aviso nativo veio depois, A3-05). */
+  const [confirmReloadOpen, setConfirmReloadOpen] = useState(false);
+  const handleReload = useCallback(() => {
+    if (hasPendingUploadBytes()) {
+      setConfirmReloadOpen(true);
+      return;
+    }
+    window.location.reload();
+  }, []);
+  const cancelReload = useCallback(() => setConfirmReloadOpen(false), []);
+  const confirmReload = useCallback(() => {
+    // O envio pode ter terminado enquanto o diálogo estava aberto: aí é um reload comum.
+    const recarregar = () => (hasPendingUploadBytes() ? recarregarJaConfirmado() : window.location.reload());
+    let temEntradaDaCamada = false;
+    try {
+      temEntradaDaCamada = window.history.state?.waOverlay != null;
+    } catch {
+      /* ignore */
+    }
+    setConfirmReloadOpen(false);
+    if (!temEntradaDaCamada) {
+      recarregar();
+      return;
+    }
+    /* Celular: o ConfirmDialog tem entrada própria no histórico (useMobileOverlayBack) e, ao
+       fechar, a consome com um history.back() adiado. Um reload disparado antes seria ABORTADO
+       por esse back (medido: a página ficava). Recarrega quando o popstate chegar. */
+    let feito = false;
+    const seguir = () => {
+      if (feito) return;
+      feito = true;
+      window.removeEventListener("popstate", seguir);
+      recarregar();
+    };
+    window.addEventListener("popstate", seguir);
+    window.setTimeout(seguir, 800);
+  }, []);
   return (
     <header className="chat-list-header">
       <div className="chat-list-header-left">
@@ -106,11 +185,26 @@ function ChatListHeaderBar({
 
         <HeaderButton
           title="Recarregar página"
-          onClick={() => window.location.reload()}
+          onClick={handleReload}
         >
           <IconRefresh size={17} stroke={1.7} aria-hidden="true" />
         </HeaderButton>
       </div>
+
+      <ConfirmDialog
+        open={confirmReloadOpen}
+        title="Recarregar a página?"
+        confirmLabel="Recarregar mesmo assim"
+        cancelLabel="Continuar enviando"
+        danger
+        onCancel={cancelReload}
+        onConfirm={confirmReload}
+      >
+        <p style={{ margin: 0 }}>
+          Ainda há um arquivo sendo enviado. Se recarregar agora, o envio é interrompido e o
+          arquivo não chega ao cliente.
+        </p>
+      </ConfirmDialog>
 
       {motion.present &&
         createPortal(

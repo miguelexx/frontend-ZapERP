@@ -32,6 +32,7 @@ function makeActions(log) {
     "closeClienteSide",
     "closeTimeline",
     "closeTags",
+    "closeForward",
     "dismissSelectionOverlay",
     "clearEdit",
     "clearReply",
@@ -78,7 +79,7 @@ const NAME_TO_ACTION = {
   clienteSide: "closeClienteSide",
   timeline: "closeTimeline",
   tags: "closeTags",
-  forwardOrSelect: "dismissSelectionOverlay",
+  forwardOrSelect: "closeForward",
   edit: "clearEdit",
   reply: "clearReply",
   messageSearch: "closeMessageSearch",
@@ -174,6 +175,26 @@ for (const name of ESCAPE_PANEL_ORDER) {
     runFirstActiveEscape(buildEscapeEntries({ selectMode: true }, makeActions(log2))) === "forwardOrSelect",
     "selectMode deveria ativar forwardOrSelect"
   );
+  passed += 1;
+}
+
+// 7) Encaminhar aberto SOBRE a seleção: o Esc fecha só o modal; o seguinte sai da seleção.
+{
+  const log = [];
+  const handled = runFirstActiveEscape(
+    buildEscapeEntries({ forwardOpen: true, selectMode: true }, makeActions(log))
+  );
+  assert(handled === "forwardOrSelect", `esperado forwardOrSelect, veio ${handled}`);
+  assert(log.length === 1 && log[0] === "closeForward", `forward sobre seleção: ação errada ${log.join(",")}`);
+  const log2 = [];
+  runFirstActiveEscape(buildEscapeEntries({ forwardOpen: false, selectMode: true }, makeActions(log2)));
+  assert(log2.length === 1 && log2[0] === "dismissSelectionOverlay", `seleção sozinha: ação errada ${log2.join(",")}`);
+  // Chamador sem closeForward (compat): continua fechando os dois de uma vez.
+  const log3 = [];
+  const semClose = makeActions(log3);
+  delete semClose.closeForward;
+  runFirstActiveEscape(buildEscapeEntries({ forwardOpen: true, selectMode: true }, semClose));
+  assert(log3.length === 1 && log3[0] === "dismissSelectionOverlay", `compat: ação errada ${log3.join(",")}`);
   passed += 1;
 }
 

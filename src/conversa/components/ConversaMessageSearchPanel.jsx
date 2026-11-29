@@ -6,6 +6,8 @@ import { useConversaStore } from "../conversaStore";
 import { getDisplayName } from "../../chats/chatListDisplay";
 import { isGroupConversation } from "../../utils/conversaUtils";
 import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
+import { campoDoComposer } from "../../atendimento/useDialogFocus";
+import { devolverFocoSeSolto } from "../../atendimento/devolverFocoSeSolto";
 import "./conversaSearchPanel.css";
 
 const SEARCH_DEBOUNCE_MS = 320;
@@ -212,6 +214,35 @@ function ConversaMessageSearchPanel({ open, conversaId, onClose, onSelectResult,
   }, [open]);
 
   /*
+   * Foco ao fechar (A1-04, 27/11/2026). O painel desmonta com o foco no campo e ele caía no
+   * <body>: depois de Esc, digitar não chegava a lugar nenhum. Ponteiro fino (no toque, nada):
+   *  - aberta a partir do composer (Ctrl+Shift+F com o foco no campo) → volta ao composer;
+   *  - fechada pelo TECLADO (Esc) → volta a quem abriu (a lupa do cabeçalho), como um diálogo;
+   *  - fechada pelo mouse (X, escolher um resultado) → composer, para já digitar a resposta;
+   *    sem composer (conversa só leitura), a lupa.
+   * Só age com o foco solto — quem fechou e já levou o foco a outro lugar manda.
+   */
+  const openerRef = useRef(null);
+  const fechouPeloTecladoRef = useRef(false);
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return undefined;
+    openerRef.current = document.activeElement;
+    fechouPeloTecladoRef.current = false;
+    return () => {
+      const opener = openerRef.current;
+      const peloTeclado = fechouPeloTecladoRef.current;
+      openerRef.current = null;
+      fechouPeloTecladoRef.current = false;
+      devolverFocoSeSolto(() => {
+        const composer = campoDoComposer();
+        const veioDoCampo = !!opener && (opener === composer || /^(TEXTAREA|INPUT)$/.test(opener.tagName || ""));
+        if (veioDoCampo) return [opener, composer];
+        return peloTeclado ? [opener, composer] : [composer, opener];
+      });
+    };
+  }, [open]);
+
+  /*
    * Esc (R5-03 / R6-05). NÃO há mais ouvinte na `window`: ele corria antes do de
    * useGlobalHotkeys e fechava a busca por baixo de resposta, edição, seleção, Dados da
    * mensagem, Encaminhar… — contra ESCAPE_PANEL_ORDER, em que a busca é a ÚLTIMA camada.
@@ -236,6 +267,7 @@ function ConversaMessageSearchPanel({ open, conversaId, onClose, onSelectResult,
       }
       e.preventDefault();
       e.stopPropagation();
+      fechouPeloTecladoRef.current = true;
       onClose?.();
     },
     [docked, onClose]

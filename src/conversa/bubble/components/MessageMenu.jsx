@@ -35,7 +35,9 @@ function ehCampoDeTexto(el) {
   return tag === "TEXTAREA" || (tag === "INPUT" && !["button", "submit", "checkbox", "radio"].includes(String(el.type || "")));
 }
 
+/** Foca sem rolar; diz se o foco ficou mesmo lá (campo escondido/inerte recusa em silêncio). */
 function focarSemRolar(el) {
+  if (!el) return false;
   try {
     el.focus({ preventScroll: true });
   } catch {
@@ -45,6 +47,7 @@ function focarSemRolar(el) {
       /* ignore */
     }
   }
+  return document.activeElement === el;
 }
 
 /*
@@ -57,7 +60,7 @@ function focarSemRolar(el) {
  *  - Aberto pelo teclado (setinha com :focus-visible) ou a partir de um campo de texto: volta a
  *    quem abriu (padrão de botão de menu).
  *  - Aberto pelo rato: o composer, para continuar digitando; se ele não estiver disponível
- *    (modo seleção, conversa sem permissão), a setinha.
+ *    (modo seleção: a barra de seleção; conversa sem permissão: a setinha).
  *  - Toque (ponteiro grosso): nunca — focar o campo abriria o teclado do celular.
  * Roda no layout effect do FECHAMENTO, antes dos efeitos passivos: um diálogo aberto pela
  * ação (Apagar → confirmação, Dados da mensagem) registra esse destino como "quem abriu" e
@@ -70,22 +73,11 @@ function devolverFocoAoFechar({ opener, viaTeclado, menuEl }) {
     !ativo || ativo === document.body || ativo === document.documentElement || Boolean(menuEl && menuEl.contains(ativo));
   if (!perdido) return;
   if (!isPonteiroFino()) return;
-  if (focavel(opener) && (viaTeclado || ehCampoDeTexto(opener))) {
-    focarSemRolar(opener);
-    return;
-  }
-  const campo = campoDoComposer();
-  if (campo) {
-    focarSemRolar(campo);
-    return;
-  }
-  /* Selecionar/Encaminhar: o composer dá lugar à barra de seleção e a setinha some — o foco ia
-     para o <body>. Vai para a barra: no encaminhar, direto ao botão Encaminhar. */
-  const barra = botaoDaBarraDeSelecao();
-  if (barra) {
-    focarSemRolar(barra);
-    return;
-  }
+  if (focavel(opener) && (viaTeclado || ehCampoDeTexto(opener)) && focarSemRolar(opener)) return;
+  if (focarSemRolar(campoDoComposer())) return;
+  /* Selecionar/Encaminhar: o composer fica escondido sob a barra de seleção e a setinha some —
+     o foco ia para o <body>. Vai para a barra: no encaminhar, direto ao botão Encaminhar. */
+  if (focarSemRolar(botaoDaBarraDeSelecao())) return;
   if (focavel(opener)) focarSemRolar(opener);
 }
 

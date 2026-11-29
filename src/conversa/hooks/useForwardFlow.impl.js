@@ -18,6 +18,8 @@ import {
 import { FORWARD_DEST_MAX } from "../conversaConstants";
 import { safeString, formatForwardHttpError, getMediaUrl } from "../utils/conversaViewHelpers";
 import { classifyOutboundAxiosError } from "../outboundSendError";
+import { formatPhoneForDisplay, getPhone } from "../../chats/chatListDisplay";
+import { apiServerMessage, friendlyApiError } from "../../utils/friendlyApiError";
 import * as cfg from "../../api/configService";
 import { useConversaStore } from "../conversaStore";
 import {
@@ -114,6 +116,96 @@ function getForwardMediaUrl(msg) {
     getMediaUrl(msg?.file_url ?? msg?.fileUrl, null) ||
     getMediaUrl(msg?.download_url ?? msg?.downloadUrl, null)
   );
+}
+
+/* ------------------------------ textos do resultado ------------------------------ */
+
+const plural = (n, um, varios) => (n === 1 ? um : varios);
+
+/** "1 conversa" / "3 conversas" — todo destino (contato ou grupo) é uma conversa. */
+const contarConversas = (n) => `${n} ${plural(n, "conversa", "conversas")}`;
+
+/**
+ * Nome de um destino como o atendente o viu no seletor (27/11/2026, A1-14): o resultado
+ * parcial dizia "Falha em 2 destino(s): #12, #45" — ids internos que não dizem nada.
+ * Nome salvo → telefone formatado → "grupo sem nome"/"contato sem nome". Nunca o id.
+ */
+function nomeDoDestino(meta) {
+  const nome = safeString(
+    meta?.nome_grupo ||
+      meta?.contato_nome ||
+      meta?.nome_contato_cache ||
+      meta?.cliente_nome ||
+      meta?.nome ||
+      meta?.cliente?.nome ||
+      meta?.pushname
+  ).trim();
+  // Sem nenhuma letra não é nome (contato que nasceu com nome = telefone); LID não é nome.
+  if (nome && /\p{L}/u.test(nome) && !nome.toLowerCase().startsWith("lid:")) return nome;
+  /* Telefone com o MESMO formatador da lista e do cabeçalho: reconhece o 55, não põe máscara
+     BR em número de outro país e ignora LID. A máscara de digitação (phoneBrFormat) inventava
+     "(12) 02555-0123" para um número dos EUA e "(12) 345" para um "lid:12345". */
+  const tel = safeString(meta?.telefoneExibivel ?? getPhone(meta)).trim();
+  const digitos = tel.replace(/\D/g, "");
+  if (tel && !tel.includes("@") && digitos.length >= 8 && digitos.length <= 15) return formatPhoneForDisplay(tel);
+  return isForwardGroupDestination(meta) ? "grupo sem nome" : "contato sem nome";
+}
+
+/** "Ana", "Ana e Bruno", "Ana, Bruno e Carla", "Ana, Bruno, Carla e mais 2". */
+function juntarNomes(nomes) {
+  const lista = (Array.isArray(nomes) ? nomes : []).filter(Boolean);
+  if (lista.length <= 1) return lista[0] || "";
+  const MAX = 3;
+  if (lista.length > MAX) return `${lista.slice(0, MAX).join(", ")} e mais ${lista.length - MAX}`;
+  return `${lista.slice(0, -1).join(", ")} e ${lista[lista.length - 1]}`;
+}
+
+/** Erros repetidos (mesmo motivo em vários destinos) aparecem uma vez só. */
+function errosSemRepetir(falhas) {
+  return Array.from(new Set((falhas || []).map((f) => f?.error).filter(Boolean))).join(" · ");
+}
+
+/** Toast do fim de um envio para vários destinos (conversas e/ou contatos). */
+function toastResultadoMultiplo(showToast, { ok, fail, assumeFail }) {
+  if (ok.length > 0 && fail.length === 0 && assumeFail.length === 0) {
+    showToast({
+      type: "success",
+      title: "Encaminhamento concluído",
+      message: `Encaminhado para ${contarConversas(ok.length)}.`,
+    });
+    return;
+  }
+  if (ok.length > 0) {
+    const bits = [];
+    if (fail.length) bits.push(`Não foi possível encaminhar para ${juntarNomes(fail.map((f) => f.nome))}.`);
+    if (assumeFail.length) {
+      bits.push(
+        `Encaminhado, mas não foi possível assumir ${plural(assumeFail.length, "a conversa com", "as conversas com")} ${juntarNomes(assumeFail.map((a) => a.nome))}.`
+      );
+    }
+    showToast({ type: "warning", title: "Resultado parcial", message: bits.join(" ") });
+    return;
+  }
+  // Nada saiu: diz para quem (pelo nome, como no seletor) e, uma vez só, o motivo. O motivo
+  // genérico ("Não foi possível concluir o encaminhamento…") repetiria a 1.ª frase: sai.
+  const nomes = juntarNomes(fail.map((f) => f?.nome));
+  const motivo = errosSemRepetir(
+    (fail || []).filter((f) => !/^Não foi possível (concluir o )?encaminh/i.test(String(f?.error || "")))
+  );
+  showToast({
+    type: "error",
+    title: "Falha ao encaminhar",
+    message: `${nomes ? `Não foi possível encaminhar para ${nomes}.` : "Não foi possível encaminhar."} ${
+      motivo || "Tente de novo."
+    }`,
+  });
+}
+
+/** "2 de 3 mensagens encaminhadas; 1 falhou." */
+function textoLoteParcial(stats) {
+  const total = Number(stats?.total) || 0;
+  const falhas = Number(stats?.failures) || 0;
+  return `${stats?.successes ?? 0} de ${total} ${plural(total, "mensagem encaminhada", "mensagens encaminhadas")}; ${falhas} ${plural(falhas, "falhou", "falharam")}.`;
 }
 
 /* ----------------------------- listas derivadas ----------------------------- */
@@ -488,11 +580,13 @@ export async function execEncaminharFor(ctx, destConversaId, msgs, opts = {}) {
     } else if (item && item.ok === false) {
       failCount++;
       if (!quietBatchItemToasts) {
-        const hint = item.mensagem_id != null ? ` (#${item.mensagem_id})` : "";
+        // Sem o "#id" interno da mensagem: o motivo do backend (só se for legível — nunca erro
+        // cru de banco/JS), ou um texto que diz o que houve.
+        const motivo = apiServerMessage({ response: { data: { error: item.error } } });
         showToast({
           type: "error",
           title: "Falha ao encaminhar",
-          message: String(item.error || item.status || `Item${hint}`),
+          message: motivo || "Uma das mensagens não foi encaminhada.",
         });
       }
     }
@@ -529,7 +623,7 @@ function releaseForwardUi(ctx, { destCount = 1, msgCount } = {}) {
     title: "Encaminhando",
     message:
       destCount > 1
-        ? `Enviando para ${destCount} conversa(s) em segundo plano. Você pode continuar usando o sistema.`
+        ? `Enviando para ${contarConversas(destCount)} em segundo plano. Você pode continuar usando o sistema.`
         : n > 1
           ? `Enviando ${n} mensagens em segundo plano.`
           : "Mensagem sendo encaminhada em segundo plano.",
@@ -590,6 +684,8 @@ export function confirmForwardToMany(ctx) {
 
   const jobs = ids.map((destId) => ({
     destId,
+    // Nome lido AGORA, como o atendente o viu no seletor (a lista pode mudar no meio do envio).
+    nome: nomeDoDestino(resolveDestConversaMeta(ctx, destId)),
     tempIds: applyForwardOptimisticFor(ctx, destId, msgs),
   }));
 
@@ -600,7 +696,7 @@ export function confirmForwardToMany(ctx) {
     const forwardFail = [];
     const assumeFail = [];
 
-    for (const { destId, tempIds } of jobs) {
+    for (const { destId, nome, tempIds } of jobs) {
       try {
         const { stats, assumeError } = await processForwardToDest(ctx, destId, msgs, tempIds, {
           quietBatchItemToasts: true,
@@ -610,43 +706,18 @@ export function confirmForwardToMany(ctx) {
           /* lote parcial — POST aceitou; assumir segue */
         }
         if (assumeError) {
-          assumeFail.push({ id: destId, error: assumeError });
+          assumeFail.push({ id: destId, nome, error: assumeError });
         }
       } catch (e) {
         const errMsg = formatForwardHttpError(e);
         tempIds.forEach((tid) =>
           useConversaStore.getState().marcarMensagemTempErro(tid, { erro_mensagem: errMsg })
         );
-        forwardFail.push({ id: destId, error: errMsg });
+        forwardFail.push({ id: destId, nome, error: errMsg });
       }
     }
 
-    if (forwardOk.length > 0 && forwardFail.length === 0 && assumeFail.length === 0) {
-      showToast({
-        type: "success",
-        title: "Encaminhamento concluído",
-        message: `Concluído para ${forwardOk.length} destino(s).`,
-      });
-    } else if (forwardOk.length > 0) {
-      const bits = [];
-      if (forwardFail.length) {
-        bits.push(
-          `Falha em ${forwardFail.length} destino(s): ${forwardFail.map((f) => `#${f.id}`).join(", ")}.`
-        );
-      }
-      if (assumeFail.length) {
-        bits.push(
-          `Não foi possível assumir em ${assumeFail.length} destino(s): ${assumeFail.map((a) => `#${a.id}`).join(", ")}.`
-        );
-      }
-      showToast({ type: "warning", title: "Resultado parcial", message: bits.join(" ") });
-    } else {
-      showToast({
-        type: "error",
-        title: "Falha ao encaminhar",
-        message: forwardFail.map((f) => f.error).filter(Boolean).join(" · ") || "Não foi possível encaminhar.",
-      });
-    }
+    toastResultadoMultiplo(showToast, { ok: forwardOk, fail: forwardFail, assumeFail });
   });
 }
 
@@ -673,6 +744,7 @@ export function confirmForwardToSelected(ctx) {
 
   const convJobs = convIds.map((destId) => ({
     destId,
+    nome: nomeDoDestino(resolveDestConversaMeta(ctx, destId)),
     tempIds: applyForwardOptimisticFor(ctx, destId, msgs),
   }));
   const cliJobs = cliIds
@@ -686,23 +758,24 @@ export function confirmForwardToSelected(ctx) {
     const fail = [];
     const assumeFail = [];
 
-    for (const { destId, tempIds } of convJobs) {
+    for (const { destId, nome, tempIds } of convJobs) {
       try {
         const { assumeError } = await processForwardToDest(ctx, destId, msgs, tempIds, {
           quietBatchItemToasts: true,
         });
         ok.push(destId);
-        if (assumeError) assumeFail.push({ id: destId, error: assumeError });
+        if (assumeError) assumeFail.push({ id: destId, nome, error: assumeError });
       } catch (e) {
         const errMsg = formatForwardHttpError(e);
         tempIds.forEach((tid) =>
           useConversaStore.getState().marcarMensagemTempErro(tid, { erro_mensagem: errMsg })
         );
-        fail.push({ id: destId, error: errMsg });
+        fail.push({ id: destId, nome, error: errMsg });
       }
     }
 
     for (const cliente of cliJobs) {
+      const nome = nomeDoDestino(cliente);
       let tempIds = [];
       try {
         const data = await abrirConversaCliente(cliente.id);
@@ -717,40 +790,17 @@ export function confirmForwardToSelected(ctx) {
           quietBatchItemToasts: true,
         });
         ok.push(destId);
-        if (assumeError) assumeFail.push({ id: destId, error: assumeError });
+        if (assumeError) assumeFail.push({ id: destId, nome, error: assumeError });
       } catch (e) {
         const errMsg = formatForwardHttpError(e);
         tempIds.forEach((tid) =>
           useConversaStore.getState().marcarMensagemTempErro(tid, { erro_mensagem: errMsg })
         );
-        fail.push({ id: cliente?.id, error: errMsg });
+        fail.push({ id: cliente?.id, nome, error: errMsg });
       }
     }
 
-    if (ok.length > 0 && fail.length === 0 && assumeFail.length === 0) {
-      showToast({
-        type: "success",
-        title: "Encaminhamento concluído",
-        message: `Concluído para ${ok.length} destino(s).`,
-      });
-    } else if (ok.length > 0) {
-      const bits = [];
-      if (fail.length) {
-        bits.push(`Falha em ${fail.length} destino(s): ${fail.map((f) => `#${f.id}`).join(", ")}.`);
-      }
-      if (assumeFail.length) {
-        bits.push(
-          `Não foi possível assumir em ${assumeFail.length} destino(s): ${assumeFail.map((a) => `#${a.id}`).join(", ")}.`
-        );
-      }
-      showToast({ type: "warning", title: "Resultado parcial", message: bits.join(" ") });
-    } else {
-      showToast({
-        type: "error",
-        title: "Falha ao encaminhar",
-        message: fail.map((f) => f.error).filter(Boolean).join(" · ") || "Não foi possível encaminhar.",
-      });
-    }
+    toastResultadoMultiplo(showToast, { ok, fail, assumeFail });
   });
 }
 
@@ -771,7 +821,7 @@ export function confirmForwardTo(ctx, destConversaId) {
         showToast({
           type: "info",
           title: "Encaminhamento parcial",
-          message: `${stats.successes} de ${stats.total} encaminhada(s); ${stats.failures} falha(s).`,
+          message: textoLoteParcial(stats),
         });
       } else {
         showToast({
@@ -822,7 +872,7 @@ export function confirmForwardToCliente(ctx, cliente) {
         showToast({
           type: "info",
           title: "Encaminhamento parcial",
-          message: `${stats.successes} de ${stats.total} encaminhada(s); ${stats.failures} falha(s).`,
+          message: textoLoteParcial(stats),
         });
       } else {
         showToast({
@@ -882,7 +932,7 @@ export function confirmForwardToColaborador(ctx, colab) {
       showToast({
         type: "error",
         title: "Falha ao encaminhar",
-        message: e?.response?.data?.error || e?.message || "Não foi possível encaminhar para o colaborador.",
+        message: friendlyApiError(e, "Não foi possível encaminhar para o colaborador."),
       });
     }
   });

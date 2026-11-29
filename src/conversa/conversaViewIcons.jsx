@@ -190,6 +190,22 @@ export function IconLinkOut(props) {
 ========================================================= */
 
 /*
+ * Navegador sem CSS anchor positioning (Firefox atual, Safari < 26): a regra ancorada no topo do
+ * composer (conversa.css, R7-05) não vale e a pílula cairia nos 92px fixos — por cima do cartão
+ * de "Responder", da barra de edição e do modo nota. Aqui o JS faz o mesmo cálculo uma vez, ao
+ * aparecer. Só no desktop: no celular quem posiciona é a variável do teclado (zona de perigo).
+ */
+function snackPrecisaAncorarPorJs() {
+  try {
+    if (window.matchMedia?.("(max-width: 640px)").matches) return false;
+    const css = window.CSS;
+    return !(css?.supports?.("anchor-name: --a") && css?.supports?.("position-anchor: --a"));
+  } catch {
+    return false;
+  }
+}
+
+/*
  * Confirmação curta ("Copiado", "Fixada para você"…) como pílula discreta acima do composer,
  * centrada na área da conversa (26/11/2026). O cartão grande cobria o nome/ações do cabeçalho
  * por 3,5s para coisas triviais. Erros e avisos continuam no cartão.
@@ -202,6 +218,10 @@ function SnackToast({ toast }) {
     const chat = document.querySelector(".atendimento-chat-area");
     const r = chat?.getBoundingClientRect?.();
     if (r && r.width > 0) el.style.left = `${Math.round(r.left + r.width / 2)}px`;
+    if (!chat || !snackPrecisaAncorarPorJs()) return;
+    const topo = chat.querySelector(".wa-composerStack, .wa-closedPanel")?.getBoundingClientRect?.().top;
+    const alturaTela = document.documentElement.clientHeight || window.innerHeight;
+    if (topo > 0 && topo < alturaTela) el.style.bottom = `${Math.round(alturaTela - topo + 14)}px`;
   }, [toast]);
   const text = [toast.title, toast.message].filter(Boolean).join(" · ");
   return (

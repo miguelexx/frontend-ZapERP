@@ -306,6 +306,7 @@ export default function AudioMessage({
   isRetrying,
   onRetry,
   retry,
+  retryHint = "",
   offlineAudioDisponivel = false,
   estaOffline = false,
 }) {
@@ -351,6 +352,7 @@ export default function AudioMessage({
           onRetry={onRetry}
           payload={buildAudioRetryPayload(msg, retry)}
           aceitoPeloProvedor={temIdDoProvedor(msg)}
+          hint={retryHint}
         />
       ) : null}
     </div>

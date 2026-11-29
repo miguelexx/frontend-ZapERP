@@ -1,12 +1,13 @@
 import "./mediaViewer.css";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, FileText, Forward, Paperclip, Printer, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileText, Forward, Paperclip, Printer, User, X } from "lucide-react";
 import { getMediaPlaybackUrl, mediaViewerSupportsPrint } from "../utils/conversaViewHelpers";
 import { URL_REGEX } from "../utils/conversaViewFormat";
 import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
 import { useCompanyTimezoneVersion } from "../../utils/useCompanyTimezone";
 import { formatMediaViewerWhen } from "../hooks/mediaViewerGallery";
+import { avatarInitials } from "../../utils/avatarColor";
 import ZoomableImage, { ViewerFallbackImg } from "./MediaViewerZoomableImage";
 
 /*
@@ -121,9 +122,11 @@ function MediaViewerAvatar({ url, initials }) {
       </span>
     );
   }
+  /* Sem letra no nome (só o telefone, emoji): o boneco genérico, como na lista e no cabeçalho —
+     nunca "?" nem "(9" (A3-06, 27/11/2026). */
   return (
     <span className="wa-mv-avatar wa-mv-avatar--initials" aria-hidden="true">
-      {initials || "?"}
+      {initials || <User className="wa-mv-avatarIcon" strokeWidth={1.75} aria-hidden="true" />}
     </span>
   );
 }
@@ -445,9 +448,7 @@ export default function MediaViewerOverlay({
   const author = item.author;
   const nome = item.isProfilePhoto ? item.fileName || "Foto do perfil" : author?.name || "Mídia";
   const avatarUrl = item.isProfilePhoto ? item.url : author?.avatarUrl || "";
-  const iniciais = item.isProfilePhoto
-    ? String(item.fileName || "?").trim().charAt(0).toUpperCase() || "?"
-    : author?.initials || "?";
+  const iniciais = item.isProfilePhoto ? avatarInitials(item.fileName) : author?.initials || "";
   const quando = item.isProfilePhoto ? "Foto do perfil" : formatMediaViewerWhen(item.at);
   const tipoRotulo = isVideo ? "Vídeo" : "Foto";
   const slideKey = `${index}:${item.key || item.url}`;

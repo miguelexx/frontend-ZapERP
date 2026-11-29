@@ -6,6 +6,9 @@ const mine = { id: 11, company_id: 7, contato_nome: 'Fila local', nome_contato_c
   telefone: '5511999990011', atendente_id: 1, status_atendimento: 'em_atendimento', unread_count: 0 };
 const found = (id) => ({ ...mine, id, contato_nome: `Encontrado ${id}`, nome_contato_cache: `Encontrado ${id}`,
   atendente_id: 2, status_atendimento: 'fechada', status_atendimento_real: 'fechada' });
+// Só aparece numa carga SEM minha_fila (Todas): denuncia a lista voltando para o filtro errado.
+const other = { ...mine, id: 12, contato_nome: 'Outra fila', nome_contato_cache: 'Outra fila',
+  telefone: '5511999990012', atendente_id: 2, status_atendimento: 'aberta' };
 
 async function install(page, { count = 12, abortMedia = false } = {}) {
   const requests = [];
@@ -29,7 +32,7 @@ async function install(page, { count = 12, abortMedia = false } = {}) {
         return route.fulfill({ json: { conversas: [found(next ? 33 : 22)], total_count: 2,
           has_more: !next, next_cursor: next ? null : '2026-09-01T00:00:00Z', next_cursor_id: next ? null : 22 } });
       }
-      return route.fulfill({ json: [mine] });
+      return route.fulfill({ json: url.searchParams.get('minha_fila') === '1' ? [mine] : [mine, other] });
     }
     if (path === '/chats/11') return route.fulfill({ json: { conversa: mine, mensagens: messages, tags: [], next_cursor: null } });
     if (path === '/chats/11/arquivo' && abortMedia) return route.abort('internetdisconnected');
@@ -66,10 +69,18 @@ test('busca da Minha fila inclui finalizadas de outro atendente e preserva pagin
   await expect.poll(() => requests.length).toBeGreaterThan(before);
   await expect(page.locator('.chat-list-row').filter({ hasText: 'Encontrado 22' })).toBeVisible();
   await expect(page.locator('.chat-list-row').filter({ hasText: 'Encontrado 33' })).toBeVisible();
+  const beforeClear = requests.length;
   await page.getByPlaceholder('Buscar por nome ou telefone').fill('');
   await expect(page.locator('.chat-list-row').filter({ hasText: 'Fila local' })).toBeVisible();
   await expect(page.locator('.chat-list-row').filter({ hasText: 'Encontrado' })).toHaveCount(0);
-  expect(requests.at(-1).searchParams.get('minha_fila')).toBe('1');
+  await expect(page.locator('.chat-list-row').filter({ hasText: 'Outra fila' })).toHaveCount(0);
+  // Limpar a busca volta à Minha fila. Dentro de PREFETCH_REUSE_MS (prefetchDefaultChatList) a
+  // lista reaproveita a carga recente da Minha fila SEM novo GET — antes o teste exigia um GET
+  // novo e falhava. O que importa: nenhuma carga de outro filtro, e a última carga de lista
+  // (sem `palavra`) é a da Minha fila.
+  const listLoads = (urls) => urls.filter((url) => !url.searchParams.get('palavra'));
+  expect(listLoads(requests.slice(beforeClear)).every((url) => url.searchParams.get('minha_fila') === '1')).toBe(true);
+  expect(listLoads(requests).at(-1)?.searchParams.get('minha_fila')).toBe('1');
 });
 
 test('falha de mídia mostra aviso de F5 sem prometer envio automático e limpa após confirmação', async ({ page, isMobile }) => {
@@ -80,7 +91,10 @@ test('falha de mídia mostra aviso de F5 sem prometer envio automático e limpa 
   else await card.click();
   await expect(page.locator('.wa-input')).toBeVisible();
   await liveModules(page);
-  await page.locator('input[accept^=".pdf,.doc,.docx,image"]').setInputFiles({
+  // Input genérico de anexo (AttachmentInputs: o 1.º, que aceita documento, imagem, áudio e
+  // vídeo). Antes casava o `accept` inteiro e quebrou quando `.cdr,.ai,.eps,.psd` entraram na
+  // lista; o input só de documentos (sem `video/*`) abre outro fluxo.
+  await page.locator('input[type="file"][accept^=".pdf,.doc,.docx,"][accept*="image/*"][accept*="video/*"]').setInputFiles({
     name: 'offline.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n'),
   });
   const dialog = page.getByRole('dialog', { name: 'Revisar arquivo antes de enviar' });

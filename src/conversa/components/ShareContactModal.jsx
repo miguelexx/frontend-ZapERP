@@ -1,6 +1,9 @@
 import "./forwardModal.css";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
+import { campoDoComposer, isPonteiroFino } from "../../atendimento/useDialogFocus";
+import { devolverFocoSeSolto } from "../../atendimento/devolverFocoSeSolto";
 import { safeString } from "../utils/conversaViewHelpers";
 import { IconClose, IconForward } from "../conversaViewIcons";
 import { IconSearch } from "@tabler/icons-react";
@@ -57,6 +60,33 @@ export default function ShareContactModal({
   onConfirm,
   onClose,
 }) {
+  const inputRef = useRef(null);
+  const aberto = Boolean(open);
+
+  // Celular: o "voltar" fecha o modal, não a conversa (mesma regra das outras camadas).
+  useMobileOverlayBack(aberto, () => onClose?.(), "shareContact");
+
+  /*
+   * Foco (R1-03 / A1-04, 27/11/2026). Aberto pelo teclado ("+" → Contato), o foco ficava no
+   * <body> e digitar não chegava à busca. Ponteiro fino: o campo de busca ganha o foco na
+   * abertura. No toque não — o teclado do celular cobriria a lista. Ao fechar, se o foco
+   * caiu no <body>, volta ao composer (o item do menu de anexos que abriu já não existe).
+   */
+  useEffect(() => {
+    if (!aberto) return undefined;
+    let raf = 0;
+    if (isPonteiroFino()) {
+      raf = window.requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+      });
+    }
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf);
+      devolverFocoSeSolto(() => [campoDoComposer()]);
+    };
+  }, [aberto]);
+
   const selecionados = useMemo(
     () => new Set((selectedIds || []).map(String)),
     [selectedIds]
@@ -133,7 +163,7 @@ export default function ShareContactModal({
             <div className="wa-modal-title">Enviar contato</div>
             <div className="wa-forwardHeadCounter" aria-live="polite">
               {totalSel > 0
-                ? `${totalSel} de ${maxSelecionados} selecionado(s)`
+                ? `${totalSel} de ${maxSelecionados} ${totalSel === 1 ? "selecionado" : "selecionados"}`
                 : "Toque nos contatos que quer enviar"}
             </div>
           </div>
@@ -152,6 +182,7 @@ export default function ShareContactModal({
           <div className="wa-forwardSearchWrap wa-shareSearchWrap">
             <IconSearch size={16} strokeWidth={1.8} className="wa-forwardSearchIcon" aria-hidden="true" />
             <input
+              ref={inputRef}
               className="wa-input wa-forwardSearch"
               placeholder="Pesquisar nome ou número…"
               value={query}
@@ -192,7 +223,7 @@ export default function ShareContactModal({
             className="wa-fwdSendFab"
             onClick={() => onConfirm?.()}
             disabled={sending}
-            aria-label={`Enviar ${totalSel} contato(s)`}
+            aria-label={`Enviar ${totalSel} ${totalSel === 1 ? "contato" : "contatos"}`}
             title="Enviar"
           >
             <IconForward />

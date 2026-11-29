@@ -8,18 +8,25 @@ import {
   formatHoraEmpresa,
   isSameCompanyDay,
 } from "../../utils/companyTimezone.js";
+import { apiServerMessage, friendlyErrorMessage } from "../../utils/friendlyApiError.js";
 // Reexportado para nao mudar nada de quem ja importava daqui.
 export { parseToDate };
 
+/**
+ * Erro do encaminhamento em português. Antes terminava em `err.message`: sem corpo do servidor
+ * o atendente lia "Network Error" / "timeout of 30000ms exceeded" (A3-02, 27/11/2026). O
+ * `Error` que o próprio fluxo lança com texto pronto ("O servidor não confirmou o
+ * encaminhamento…", "Não foi possível abrir a conversa do contato.") continua passando.
+ */
 export function formatForwardHttpError(err) {
-  const status = err?.response?.status;
-  const server = err?.response?.data?.error ?? err?.response?.data?.message;
-  if (server != null && String(server).trim() !== "") return String(server).trim();
+  const server = apiServerMessage(err);
+  if (server) return server;
+  const status = Number(err?.response?.status) || 0;
   if (status === 401) return "Sessão expirada. Faça login novamente.";
   if (status === 403) return "Você não tem permissão para esta ação.";
   if (status === 404) return "Conversa ou recurso não encontrado.";
   if (status >= 500) return "Erro no servidor. Tente novamente em instantes.";
-  return err?.message || "Falha de rede ou resposta inesperada.";
+  return friendlyErrorMessage(err, "Não foi possível concluir o encaminhamento. Tente de novo.");
 }
 
 // Horarios da thread no fuso da empresa (Configuracoes -> Geral -> Estado), nunca no

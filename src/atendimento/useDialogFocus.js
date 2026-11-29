@@ -81,6 +81,13 @@ export function campoDoComposer() {
   const el = document.querySelector(".wa-composerStack textarea.wa-input");
   if (!el || el.disabled || !visivel(el)) return null;
   if (typeof el.closest === "function" && el.closest("[inert]")) return null;
+  // Modo seleção esconde o composer com `visibility: hidden` (continua com caixa no layout, mas
+  // não aceita foco): sem isto o "destino" era um campo invisível e o foco caía no <body>.
+  try {
+    if (window.getComputedStyle(el).visibility !== "visible") return null;
+  } catch {
+    /* sem estilo computado: segue */
+  }
   return el;
 }
 
@@ -119,6 +126,13 @@ export function useDialogFocus({ open, dialogRef, getInitialFocus, returnFocusRe
       if (e.key !== "Tab") return;
       const dialog = dialogRef.current;
       if (!dialog) return;
+      // Outro modal aberto POR CIMA deste (ex.: uma confirmação): o Tab é dele — puxar o foco
+      // de volta para cá o levaria para baixo do véu do diálogo de cima.
+      const ativoAgora = document.activeElement;
+      if (ativoAgora && !dialog.contains(ativoAgora)) {
+        const outro = ativoAgora.closest?.('[aria-modal="true"]');
+        if (outro && outro !== dialog && !outro.contains(dialog)) return;
+      }
       const els = focaveisDentro(dialog);
       if (els.length === 0) {
         e.preventDefault();

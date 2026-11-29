@@ -55,6 +55,7 @@ import { prefetchAudiosDaConversa } from "./offlineAudioCache.js"
 import { resolveAudioPlaybackCandidates } from "./utils/conversaViewHelpers.js"
 import { prefetchThreadImages } from "./utils/prefetchThreadMedia.js"
 import { registrarLimpezaDeSessao, registrarLeitor } from "../runtime/sessionRuntime.js"
+import { friendlyApiError } from "../utils/friendlyApiError.js"
 
 export { stableSyntheticMessageKey, mapDedupeKey, getMessageListReactKey, isPendingOutgoingTemp }
 
@@ -1093,7 +1094,8 @@ export const useConversaStore = create((set, get) => {
         if (generation !== carregarConversaGeneration) return
         if (String(get().selectedId) !== String(normalizedId)) return
         const status = Number(err?.response?.status)
-        const apiMsg = err?.response?.data?.error || err?.message || "Erro ao carregar conversa"
+        // Nunca o texto cru do axios ("Network Error", "timeout of …ms exceeded") — A3-02.
+        const apiMsg = friendlyApiError(err, "Não foi possível carregar a conversa. Tente de novo.")
         const msg =
           status === 404
             ? "Conversa não encontrada. Ela pode ter sido unificada com outro contato — volte à lista e abra novamente."
