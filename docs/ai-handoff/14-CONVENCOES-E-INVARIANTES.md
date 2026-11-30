@@ -555,13 +555,13 @@ menus) com ~84 achados; o que mudou e as regras novas que NÃO podem ser desfeit
   `ThreadOpeningVeil` lê tudo antes e escreve só o que mudou (sem layout thrash).
 - **Abrir conversa marca como lida na hora:** `carregarConversa` emite `marcar_conversa_lida` e
   `clearUnread` logo após o 1.º `set` (fora do modo simples), em vez de esperar o GET.
-- **Prévia de mídia com resposta aberta** mostra que a citação NÃO vai com a mídia (o envio de
-  arquivo ainda não aceita citação no backend) e continua pronta para o próximo texto.
+- **Prévia de mídia com resposta aberta** [SUBSTITUÍDO em 29/11 — ver "Responder (citar) com
+  mídia"]: avisava que a citação não ia com a mídia; agora ela vai.
 - **Textos sem UltraMSG:** "Buscando histórico…", "Início do histórico salvo".
 
 Não feito de propósito: placeholder centralizado (decisão do Miguel, 192d2beae); trocar
 microfone/enviar no desktop; grade de álbum; medidor de nível na gravação (zona do microfone);
-citação junto com mídia (precisa do backend); fixar/favoritar persistidos no servidor (hoje são
+fixar/favoritar persistidos no servidor (hoje são
 "para você").
 - **Progresso de upload e cancelar.** O progresso vive em `src/conversa/uploadProgressStore.js`
   (por `tempId`, assinatura por `tempId`, só avança, publica no máx. a cada 100ms; lote = um job
@@ -598,8 +598,8 @@ citação junto com mídia (precisa do backend); fixar/favoritar persistidos no 
   Refinar mantém os resultados anteriores esmaecidos (nunca esvazia); erro nunca mostra a
   mensagem crua do axios. ↑/↓ andam com o foco no campo, Enter abre (ou dispara a busca já).
 - **Lista:** × no campo de busca; Esc com texto limpa SEM fechar a conversa, Esc vazio só tira o
-  foco. Não lida = prévia em 600 + ponto de 8px após a hora (sem pílula de contagem — decisão de
-  0c2dd6d37 mantida). Linha aberta tem `aria-current="true"`; nome acessível inclui "N mensagens
+  foco. Não lida = SÓ a hora azul (30/11: ponto e negrito saíram a pedido do Miguel; sem pílula —
+  0c2dd6d37). Linha aberta tem `aria-current="true"`; nome acessível inclui "N mensagens
   não lidas". Desktop: no hover/foco do chevron a hora some e o chevron ocupa o lugar dela.
   `formatPhoneForDisplay` entende DDI 55; nome que é só telefone aparece formatado; grupo sem
   nome = "Grupo"; iniciais só com letras (ícone de pessoa no lugar de "#"/"(1").
@@ -695,6 +695,30 @@ corrigidos em grupos de arquivos disjuntos e revisados de novo. Regras novas:
   "Abrindo…" não some no hover de "Sem conversa"; filtro de atendente vira ícone ≤440px.
 - **e2e:** `audit-local-mock` procura o emoji como `button`.
 
+### Responder (citar) com mídia (29/11/2026)
+
+Foto, vídeo, documento, áudio e figurinha levam a resposta aberta (`reply_meta` em JSON no
+multipart de `POST /chats/:id/arquivo`). Regras:
+
+- A citação vem de `useMediaReplyQuote` (refs), nunca do `replyTo` do closure: o áudio chega ao
+  envio por callbacks criados quando a gravação começou. `lerCitacao()` no clique, antes de
+  qualquer `await`; `consumirCitacao()` só quando a bolha nasce (recusa antes disso mantém a
+  resposta aberta) e só fecha se a resposta ainda for a mesma.
+- Áudio: quem consome é a **bolha antecipada** (`handleComposerAudioPlaceholder`); o envio recebe
+  `opts.replyMeta` explícito. Placeholder descartado devolve a citação, se o campo está vazio e a
+  conversa da tela ainda é a da citação: ela carrega `conversaId`, porque o descarte pode chegar
+  segundos depois, já com os callbacks da conversa seguinte (seria citar outro cliente, 30/11).
+- "Tentar novamente" usa a citação da bolha que falhou (`reuseTempId`), NUNCA a resposta aberta
+  agora. A `mediaOutbox` guarda `replyMeta`: a bolha volta citando após F5 e o flush reenvia com ela.
+- Lote: só o 1.º arquivo cita (bolha, POST, fila); o backend aplica a mesma regra.
+- `preserveLocalReplyMeta` (merge de mídia): `reply_meta` vazio do servidor não apaga a citação, e
+  a miniatura cortada em 500 caracteres pelo backend não substitui a local inteira.
+- A prévia mostra `MediaReplyNote` ("Respondendo a …"): a barra de resposta fica atrás dela.
+  `citacao_enviada: false` na resposta → aviso "Enviado sem a citação", sem erro na bolha.
+- Regressão: `scripts/test-citacao-midia.mjs` e `e2e/responder-com-midia.spec.js` (A/B: 7 de 9
+  falham no código anterior). **Deploy: backend antes do front** — front novo com backend antigo
+  mostra a citação na bolha, mas ela não chega ao cliente.
+
 ### Restos cruzados — 2.ª rodada (28–29/11/2026)
 
 - **Seta do cabeçalho:** `closeSelectedConversation({ preferHistoryBack })` chama
@@ -762,6 +786,34 @@ corrigidos em grupos de arquivos disjuntos e revisados de novo. Regras novas:
   guarda 28px à direita só com mouse; cartão de link tem padding simétrico (inclusive em tela de
   toque 641–739px). **A2-02:** foto/vídeo entre 641–880px cabem na bolha
   (`container-type: inline-size` só ≥641px, onde a thread é sempre virtualizada).
-- **Conhecido, não corrigido:** excluir contato com sucesso no celular deixa um Voltar morto
-  (`setSelectedId(null)` direto, anterior a esta rodada); depois de confirmar a exclusão o foco
-  cai no `<body>` por um instante (botão desabilitado).
+- **Excluir contato no celular não deixa mais um Voltar morto (29/11/2026).** A exclusão limpava a
+  conversa com `setSelectedId(null)` e a entrada que ela empilhou ao abrir sobrava no histórico.
+  `consumirEntradaDaConversaFechada()` (`closeSelectedConversation.js`) a consome DEPOIS que as
+  camadas (diálogo + painel) se assentam (`voltarQuandoAsCamadasAssentarem`) e só se não houver
+  conversa aberta e a entrada atual ainda tiver a marca. Regras:
+  - É chamada EXPLÍCITA, não um efeito que reage a `selectedId == null`: numa limpeza de sessão, um
+    `history.back()` automático pode cancelar o redirecionamento para `/login`.
+  - Abrir outra conversa com esse back ainda a caminho: `Atendimento.jsx` espera o popstate
+    (`haVoltarEmVoo`/`depoisDoVoltarEmVoo`) para empilhar a entrada; o popstate do back nosso não
+    fecha a conversa recém-aberta.
+  - No `window` os ouvintes de `popstate` rodam na ORDEM DE REGISTRO, mesmo os de captura (medido no
+    Chromium). O do hook só nasce com a 1.ª camada, depois do de `Atendimento`: nunca confie só em
+    `e.__waOverlayIgnorado` ali; cheque também `haVoltarEmVoo()`.
+  - O back da SETA do cabeçalho não conta em `ignorarPops` (o popstate dele tem de fechar a conversa);
+    `setaEmVoo` diz que ele está a caminho, e a exclusão que responde nesse meio não dispara um segundo
+    back (dois juntos passavam da lista e saíam do Atendimento).
+- **Ordem dos efeitos em `Atendimento.jsx` é contrato (30/11/2026):** os pedidos de abertura
+  (`openConversaId` e `?conversa=`) rodam ANTES do efeito que empilha a entrada da conversa. Ao
+  contrário, com outra conversa já selecionada ao montar, o pedido ficava na entrada de BAIXO e voltar
+  para ela reabria a conversa; numa recém-excluída, com tela de erro e a linha de volta na lista.
+- **`voltar()` do hook recusa sem sessão (30/11/2026).** No 401 e no Sair, `zap_erp_auth` some antes
+  do `location.href = "/login"`; um `history.back()` nosso nessa janela CANCELA a navegação e o
+  atendente ficava no Atendimento vazio, deslogado. Acontecia com qualquer camada aberta no celular.
+- **Excluir contato só limpa a tela se a excluída AINDA for a aberta (29/11/2026).** A exclusão
+  demora; quem voltava à lista e abria outra conversa nesse tempo a via fechar sozinha (celular e
+  computador). Vale para qualquer ação assíncrona que termine em `setSelectedId(null)`: compare o id.
+- Regressão: `e2e/excluir-contato-voltar.spec.js`.
+- **Conhecido, não corrigido:** depois de confirmar a exclusão, se ela falhar, o foco cai no
+  `<body>` (o botão que o receberia está desabilitado). Sobra UM Voltar morto, com ou sem exclusão,
+  quando uma notificação abre outra conversa por cima de uma já aberta (`MainLayout` faz `navigate`
+  sem `replace`) ou depois de F5 com o painel do contato aberto (a entrada da camada fica sem dono).
