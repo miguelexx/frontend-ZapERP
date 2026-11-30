@@ -33,6 +33,7 @@ import { enqueueMediaOutboxItem, removeMediaOutboxItem } from "../mediaOutbox";
 import { scheduleOutboxAutoFlush } from "../outboxAutoFlush";
 import { audioTraceMarca, audioTraceFim } from "../composer/utils/audioSendTrace";
 import { startUploadProgress } from "../uploadProgressStore";
+import { saveReplyMeta } from "../replyMeta";
 
 /**
  * Cancelado pelo X do anel (uploadProgressStore)? Só quando o próprio job abortou e o servidor
@@ -44,6 +45,37 @@ function envioCanceladoPeloAtendente(uploadJob, err) {
 }
 
 const TOAST_ENVIO_CANCELADO = { type: "info", variant: "snack", title: "Envio cancelado" };
+
+/** Bolha local deste tempId (a tentativa anterior, num "Tentar novamente"). */
+function acharBolhaPorTempId(tempId) {
+  if (!tempId) return null;
+  return (
+    (useConversaStore.getState().mensagens || []).find(
+      (m) => String(m?.tempId ?? m?.client_temp_id ?? "") === String(tempId)
+    ) || null
+  );
+}
+
+/** Citação no multipart: o mesmo objeto que o envio de texto manda no JSON. */
+function anexarCitacaoAoFormData(formData, replyMeta) {
+  if (replyMeta) formData.append("reply_meta", JSON.stringify(replyMeta));
+}
+
+/**
+ * Depois da resposta do servidor: guarda a citação por id (mesmo reforço local do texto) e avisa
+ * quando o WhatsApp não recebeu a citação — o arquivo foi, então é só informação.
+ */
+function concluirCitacaoDaMidia({ replyMeta, mensagemId, data, conversaId, showToast }) {
+  if (!replyMeta) return;
+  if (mensagemId != null) saveReplyMeta(conversaId, mensagemId, replyMeta);
+  if (data?.citacao_enviada === false) {
+    showToast({
+      type: "info",
+      title: "Enviado sem a citação",
+      message: data?.aviso_whatsapp || "O WhatsApp não reconheceu a mensagem citada.",
+    });
+  }
+}
 
 /** "2 fotos enviadas. 1 falhou." — plural de verdade (antes "foto(s) enviada(s)... falhou(aram)"). */
 function resumoEnvioParcial(ok, falhas, tipo) {
@@ -73,6 +105,7 @@ function persistirMidiaNaOutboxSeRetryavel({
   audioMeta,
   conversa,
   criadoEm,
+  replyMeta = null,
 }) {
   if (!classified || persisted) return;
   const kindOffline = classified.kind === OUTBOUND_ERROR_KIND.OFFLINE;
@@ -89,6 +122,7 @@ function persistirMidiaNaOutboxSeRetryavel({
     clienteId: conversa?.cliente_id ?? null,
     phone: conversa?.telefone ?? null,
     criadoEm,
+    replyMeta,
     modo: kindOffline ? OUTBOX_MODO_OFFLINE : OUTBOX_MODO_INCERTO,
   }).then((meta) => {
     if (meta) scheduleOutboxAutoFlush(classified.retryAfterMs ?? null);
@@ -133,6 +167,8 @@ export function useConversationOutboundMedia({
   pendingWorkFileRef,
   confirmSendLockRef,
   beginSearchResultSendTransition,
+  lerCitacao,
+  consumirCitacao,
 }) {
   const handleEnviarArquivo = useCallback(
     async (file, opts = {}) => {
@@ -143,6 +179,7 @@ export function useConversationOutboundMedia({
         removerMensagemTemp(opts.placeholderTempId);
         try {
           opts.placeholderRevert?.();
+          opts.onPlaceholderDescartado?.();
         } catch {
           /* ignore */
         }
@@ -182,6 +219,20 @@ export function useConversationOutboundMedia({
         clearPending();
         return;
       }
+      /*
+       * Citação (29/11/2026): decidida AQUI, antes de qualquer await — vale a resposta que estava
+       * aberta no clique. `opts.replyMeta` vem do áudio (a bolha antecipada já consumiu a
+       * resposta). No "Tentar novamente" vale a citação da tentativa anterior, nunca a resposta
+       * aberta agora: ela é para outra mensagem.
+       */
+      const citacao =
+        opts.reuseTempId || opts.replyMeta !== undefined ? null : lerCitacao?.() ?? null;
+      const replyMeta =
+        opts.replyMeta !== undefined
+          ? opts.replyMeta || null
+          : opts.reuseTempId
+            ? acharBolhaPorTempId(opts.reuseTempId)?.reply_meta || null
+            : citacao?.meta || null;
       const searchResultSendTransition = beginSearchResultSendTransition?.();
       const conversaAberta = await garantirConversaAbertaParaEnvio();
       if (!conversaAberta) {
@@ -215,6 +266,7 @@ export function useConversationOutboundMedia({
         forceVoiceType: opts.tipo === "voice" || opts.tipo === "ptt",
         tipo: opts.tipo,
         tempId: opts.reuseTempId || opts.placeholderTempId || undefined,
+        replyMeta: replyMeta || undefined,
       });
       const tempId = optimisticMsg.tempId;
       if (opts.reuseTempId) removerMensagemTemp(opts.reuseTempId);
@@ -251,6 +303,7 @@ export function useConversationOutboundMedia({
           : null
         : appendOutgoingOptimisticMessage(optimisticMsg);
       audioTraceMarca(hidratouPlaceholder ? "bolha preparada completada" : "bolha otimista na store");
+      consumirCitacao?.(citacao);
       clearPending();
   
       const formData = new FormData();
@@ -285,6 +338,7 @@ export function useConversationOutboundMedia({
       if (legenda) {
         formData.append("caption", legenda);
       }
+      anexarCitacaoAoFormData(formData, replyMeta);
       formData.append("client_temp_id", tempId);
       formData.append("conversa_id", String(conversaId));
       if (conversa?.atendimento_id != null) formData.append("atendimento_id", String(conversa.atendimento_id));
@@ -323,6 +377,7 @@ export function useConversationOutboundMedia({
             clienteId: conversa?.cliente_id ?? null,
             phone: conversa?.telefone ?? null,
             criadoEm: optimisticMsg.criado_em,
+            replyMeta,
             modo: OUTBOX_MODO_INCERTO,
             emVooMs: resolveUploadTimeoutMs(file) + 15_000,
           }).catch(() => null)
@@ -367,6 +422,13 @@ export function useConversationOutboundMedia({
             reconciliarMensagem(tempId, realMsg);
           }
         }
+        concluirCitacaoDaMidia({
+          replyMeta,
+          mensagemId: reconciliations[0]?.realMsg?.id ?? data?.id ?? null,
+          data,
+          conversaId,
+          showToast,
+        });
         if (
           !opts.waitSocketOnly &&
           reconciliations.length === 0 &&
@@ -459,6 +521,7 @@ export function useConversationOutboundMedia({
               : null,
             conversa,
             criadoEm: optimisticMsg.criado_em,
+            replyMeta,
           })
         );
         // Mantém o File retido apenas durante esta sessão; o botão de retry usa o mensagem_id
@@ -493,6 +556,8 @@ export function useConversationOutboundMedia({
       scheduleArquivoSendConsistencyCheck,
       setSendingTracked,
       beginSearchResultSendTransition,
+      lerCitacao,
+      consumirCitacao,
     ]
   );
   
@@ -567,6 +632,9 @@ export function useConversationOutboundMedia({
         });
         return;
       }
+      // Lote: a citação vai só no 1.º arquivo (o backend aplica a mesma regra).
+      const citacao = lerCitacao?.() ?? null;
+      const replyMeta = citacao?.meta || null;
       const searchResultSendTransition = beginSearchResultSendTransition?.();
       const conversaAberta = await garantirConversaAbertaParaEnvio();
       if (!conversaAberta) return;
@@ -577,7 +645,11 @@ export function useConversationOutboundMedia({
       let revertModoSimples = null;
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        const optimisticMsg = buildOptimisticOutgoingMessage({ conversaId, file: f });
+        const optimisticMsg = buildOptimisticOutgoingMessage({
+          conversaId,
+          file: f,
+          replyMeta: i === 0 ? replyMeta || undefined : undefined,
+        });
         tempIds.push(optimisticMsg.tempId);
         debugMessageBoundary("send_media", {
           conversa_id: conversaId,
@@ -589,11 +661,13 @@ export function useConversationOutboundMedia({
         const modoRevert = appendOutgoingOptimisticMessage(optimisticMsg, { bumpList: i === files.length - 1 });
         if (modoRevert) revertModoSimples = modoRevert;
       }
+      consumirCitacao?.(citacao);
   
       const formData = new FormData();
       for (let i = 0; i < files.length; i++) {
         formData.append("file", files[i]);
       }
+      anexarCitacaoAoFormData(formData, replyMeta);
       formData.append("client_temp_ids", JSON.stringify(tempIds));
       formData.append("conversa_id", String(conversaId));
       if (conversa?.atendimento_id != null) formData.append("atendimento_id", String(conversa.atendimento_id));
@@ -613,6 +687,15 @@ export function useConversationOutboundMedia({
         });
         const reconciliations = extractArquivoApiReconciliations(data, conversaId, tempIds);
         reconciliations.forEach(({ tempId, realMsg }) => reconciliarMensagem(tempId, realMsg));
+        concluirCitacaoDaMidia({
+          replyMeta,
+          // Só o 1.º do lote leva a citação; se ele falhou, não há id onde guardá-la.
+          mensagemId:
+            reconciliations.find((r) => String(r.tempId) === String(tempIds[0]))?.realMsg?.id ?? null,
+          data,
+          conversaId,
+          showToast,
+        });
   
         const failures = extractArquivoApiFailures(data, tempIds);
         failures.forEach(({ tempId, error }) =>
@@ -703,6 +786,7 @@ export function useConversationOutboundMedia({
               audioMeta: null,
               conversa,
               criadoEm: null,
+              replyMeta: i === 0 ? replyMeta : null,
             })
           );
           if (classified.uncertain) void refresh({ silent: true });
@@ -745,6 +829,8 @@ export function useConversationOutboundMedia({
       scheduleArquivoSendConsistencyCheck,
       setSendingTracked,
       beginSearchResultSendTransition,
+      lerCitacao,
+      consumirCitacao,
     ]
   );
 
@@ -804,6 +890,9 @@ export function useConversationOutboundMedia({
         return;
       }
   
+      // Lote: a citação vai só no 1.º arquivo (o backend aplica a mesma regra).
+      const citacao = lerCitacao?.() ?? null;
+      const replyMeta = citacao?.meta || null;
       const searchResultSendTransition = beginSearchResultSendTransition?.();
       const conversaAberta = await garantirConversaAbertaParaEnvio();
       if (!conversaAberta) return;
@@ -814,7 +903,11 @@ export function useConversationOutboundMedia({
       let revertModoSimples = null;
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
-        const optimisticMsg = buildOptimisticOutgoingMessage({ conversaId, file: f });
+        const optimisticMsg = buildOptimisticOutgoingMessage({
+          conversaId,
+          file: f,
+          replyMeta: i === 0 ? replyMeta || undefined : undefined,
+        });
         tempIds.push(optimisticMsg.tempId);
         debugMessageBoundary("send_media", {
           conversa_id: conversaId,
@@ -826,11 +919,13 @@ export function useConversationOutboundMedia({
         const modoRevert = appendOutgoingOptimisticMessage(optimisticMsg, { bumpList: i === files.length - 1 });
         if (modoRevert) revertModoSimples = modoRevert;
       }
+      consumirCitacao?.(citacao);
   
       const formData = new FormData();
       for (let i = 0; i < files.length; i++) {
         formData.append("file", files[i]);
       }
+      anexarCitacaoAoFormData(formData, replyMeta);
       formData.append("client_temp_ids", JSON.stringify(tempIds));
       formData.append("conversa_id", String(conversaId));
       if (conversa?.atendimento_id != null) formData.append("atendimento_id", String(conversa.atendimento_id));
@@ -850,6 +945,15 @@ export function useConversationOutboundMedia({
         });
         const reconciliations = extractArquivoApiReconciliations(data, conversaId, tempIds);
         reconciliations.forEach(({ tempId, realMsg }) => reconciliarMensagem(tempId, realMsg));
+        concluirCitacaoDaMidia({
+          replyMeta,
+          // Só o 1.º do lote leva a citação; se ele falhou, não há id onde guardá-la.
+          mensagemId:
+            reconciliations.find((r) => String(r.tempId) === String(tempIds[0]))?.realMsg?.id ?? null,
+          data,
+          conversaId,
+          showToast,
+        });
   
         const failures = extractArquivoApiFailures(data, tempIds);
         failures.forEach(({ tempId, error }) =>
@@ -940,6 +1044,7 @@ export function useConversationOutboundMedia({
               audioMeta: null,
               conversa,
               criadoEm: null,
+              replyMeta: i === 0 ? replyMeta : null,
             })
           );
           if (classified.uncertain) void refresh({ silent: true });
@@ -983,6 +1088,8 @@ export function useConversationOutboundMedia({
       scheduleArquivoSendConsistencyCheck,
       setSendingTracked,
       beginSearchResultSendTransition,
+      lerCitacao,
+      consumirCitacao,
     ]
   );
 

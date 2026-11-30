@@ -17782,8 +17782,13 @@ svg.wa-bubble-badge {
   to { opacity: 1; }
 }
 
-/* Prévia de mídia com resposta aberta: aviso de que a citação não vai junto com o arquivo. */
+/* Prévia de mídia com resposta aberta: qual mensagem o arquivo vai citar (1 linha, reticências). */
 .wa-mediaPreview-replyNote {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
   margin: 0 auto 8px;
   max-width: min(640px, calc(100% - 24px));
   padding: 7px 12px;
@@ -17793,4 +17798,21 @@ svg.wa-bubble-badge {
   font-size: 12.5px;
   line-height: 1.35;
   text-align: center;
+}
+
+.wa-mediaPreview-replyNote-autor {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.wa-mediaPreview-replyNote-trecho {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

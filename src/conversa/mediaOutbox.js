@@ -191,6 +191,8 @@ export async function enqueueMediaOutboxItem({
   clienteId = null,
   phone = null,
   criadoEm = null,
+  // Citação da resposta: vai no reenvio e na bolha reconstruída após o F5.
+  replyMeta = null,
   modo = OUTBOX_MODO_OFFLINE,
   // > 0: gravado ANTES do POST; durante esta janela o envio ao vivo tem prioridade e o flush
   // não reenvia. Se a aba morrer no meio, a janela expira e a fila assume com o mesmo id.
@@ -220,6 +222,7 @@ export async function enqueueMediaOutboxItem({
     clienteId: clienteId ?? null,
     phone: phone != null ? String(phone) : null,
     criadoEm: criadoEm || new Date().toISOString(),
+    replyMeta: replyMeta && typeof replyMeta === "object" ? replyMeta : null,
     enfileiradoEm: metaCache.get(tid)?.enfileiradoEm || Date.now(),
     tentativas: metaCache.get(tid)?.tentativas || 0,
     ultimoErro: null,
@@ -291,6 +294,7 @@ export function buildMediaOutboxBubble(meta) {
     nome_arquivo: meta.filename || undefined,
     direcao: "out",
     criado_em: meta.criadoEm,
+    ...(meta.replyMeta ? { reply_meta: meta.replyMeta } : {}),
     ...(blobUrl ? { url: blobUrl, _optimisticBlobUrl: blobUrl } : {}),
     ...(meta.audioMeta?.durationMs > 0
       ? { audio_duracao_sec: Math.round(meta.audioMeta.durationMs / 1000) }
@@ -411,6 +415,7 @@ function montarFormData(item) {
   if (Number(am.bytes) > 0) fd.append("audio_blob_bytes", String(Math.round(am.bytes)));
   if (am.mime) fd.append("audio_recorded_mime", String(am.mime));
   if (item.caption) fd.append("caption", item.caption);
+  if (item.replyMeta) fd.append("reply_meta", JSON.stringify(item.replyMeta));
   fd.append("client_temp_id", item.tempId);
   fd.append("conversa_id", String(item.conversaId));
   if (item.atendimentoId != null) fd.append("atendimento_id", String(item.atendimentoId));

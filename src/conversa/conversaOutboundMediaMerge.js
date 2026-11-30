@@ -1952,6 +1952,22 @@ function hasRenderableUrl(m) {
  * Se a API devolver mensagem de mídia sem URL (link expirado, campo omitido, etc.),
  * mantém url/nome do que já estava no cliente — evita “sumir” foto/áudio após refresh ou merge.
  */
+/**
+ * Citação da mídia no merge bolha ↔ servidor. Todo merge é `{...bolha, ...linha}`: um evento com
+ * `reply_meta: null` apagaria a citação que o atendente acabou de ver nascer. E o servidor corta a
+ * miniatura em 500 caracteres: URL assinada cortada não abre, então vale a local, que está inteira.
+ */
+function preserveLocalReplyMeta(prevMeta, nextMeta) {
+  if (!prevMeta || typeof prevMeta !== "object") return nextMeta
+  if (!nextMeta || typeof nextMeta !== "object") return prevMeta
+  const thumbLocal = String(prevMeta.thumb || "")
+  const thumbServidor = String(nextMeta.thumb || "")
+  if (thumbServidor && thumbLocal.length > thumbServidor.length && thumbLocal.startsWith(thumbServidor)) {
+    return { ...nextMeta, thumb: thumbLocal }
+  }
+  return nextMeta
+}
+
 function preserveLocalMediaFields(prev, merged) {
   if (!merged) return merged
   if (!prev) return merged
@@ -1986,6 +2002,7 @@ function preserveLocalMediaFields(prev, merged) {
   if (prev.file_last_modified != null && next.file_last_modified == null) {
     next.file_last_modified = prev.file_last_modified
   }
+  if (prev.reply_meta) next.reply_meta = preserveLocalReplyMeta(prev.reply_meta, next.reply_meta)
 
   const prevBlob = prev?._optimisticBlobUrl
   const prevBlobUrl =

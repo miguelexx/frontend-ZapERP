@@ -119,6 +119,7 @@ import { useConversationReactions } from "./hooks/useConversationReactions";
 import { useConversationSelection } from "./hooks/useConversationSelection";
 import { useConversationThreadActions } from "./hooks/useConversationThreadActions";
 import { useConversationOutboundMedia } from "./hooks/useConversationOutboundMedia";
+import { useMediaReplyQuote } from "./hooks/useMediaReplyQuote";
 import { useConversationFileDrop } from "./hooks/useConversationFileDrop";
 import { useAutoScroll, snapThreadToBottom, smoothScrollThreadToBottom, glideThreadToBottom } from "./hooks/useAutoScroll";
 import { useMobileKeyboardViewport } from "./hooks/useMobileKeyboardViewport";
@@ -2332,6 +2333,15 @@ function ConversaViewBody() {
     };
   }, [conversa, conversaId, fromChat, user]);
 
+  const { lerCitacao, consumirCitacao, devolverCitacao } = useMediaReplyQuote({
+    conversaId,
+    replyTo,
+    setReplyTo,
+    nome,
+    chat: fromChat ?? conversa,
+    composerRef,
+  });
+
   const {
     handleEnviarArquivo,
     handleFileInputChange,
@@ -2377,6 +2387,8 @@ function ConversaViewBody() {
     pendingWorkFileRef,
     confirmSendLockRef,
     beginSearchResultSendTransition,
+    lerCitacao,
+    consumirCitacao,
   });
 
   const { dropActive, fileDropHandlers } = useConversationFileDrop({
@@ -3675,13 +3687,19 @@ function ConversaViewBody() {
    * Bolha do áudio no INSTANTE do toque em "enviar", como no WhatsApp. Antes ela só aparecia
    * depois que o navegador finalizava o arquivo e lia a duração — no celular ~2 s de tela
    * parada. Nasce em estado "preparando" (duração do cronômetro) e o envio a completa no lugar.
-   * tempId → revert do modo simples, entregue ao envio para desfazer em caso de falha.
+   * tempId → { revert do modo simples, citação }, entregue ao envio para desfazer em caso de
+   * falha e para o áudio sair citando a resposta que estava aberta no toque.
    */
   const audioPlaceholderRevertsRef = useRef(new Map());
   const handleComposerAudioPlaceholder = useCallback(
     ({ elapsedMs } = {}) => {
       if (!conversaId || !podeEnviar) return null;
-      const base = buildOptimisticOutgoingMessage({ conversaId, texto: "(áudio)" });
+      const citacao = lerCitacao();
+      const base = buildOptimisticOutgoingMessage({
+        conversaId,
+        texto: "(áudio)",
+        replyMeta: citacao?.meta || undefined,
+      });
       const segundos = Number(elapsedMs);
       const placeholder = {
         ...base,
@@ -3694,39 +3712,50 @@ function ConversaViewBody() {
         _audioPreparando: true,
       };
       const revert = appendOutgoingOptimisticMessage(placeholder);
-      audioPlaceholderRevertsRef.current.set(placeholder.tempId, revert);
+      audioPlaceholderRevertsRef.current.set(placeholder.tempId, { revert, citacao });
+      consumirCitacao(citacao);
       return placeholder.tempId;
     },
-    [appendOutgoingOptimisticMessage, conversaId, podeEnviar]
+    [appendOutgoingOptimisticMessage, consumirCitacao, conversaId, lerCitacao, podeEnviar]
   );
   const handleComposerAudioPlaceholderDiscard = useCallback(
     (tempId) => {
       if (!tempId) return;
-      const revert = audioPlaceholderRevertsRef.current.get(tempId);
+      const entrada = audioPlaceholderRevertsRef.current.get(tempId);
       audioPlaceholderRevertsRef.current.delete(tempId);
       removerMensagemTemp(tempId);
       try {
-        revert?.();
+        entrada?.revert?.();
       } catch {
         /* ignore */
       }
+      devolverCitacao(entrada?.citacao);
     },
-    [removerMensagemTemp]
+    [devolverCitacao, removerMensagemTemp]
   );
 
   const handleComposerSendAudio = useCallback(
     (file, { placeholderTempId = null } = {}) => {
-      const placeholderRevert = placeholderTempId
+      const entrada = placeholderTempId
         ? audioPlaceholderRevertsRef.current.get(placeholderTempId) ?? null
         : null;
       if (placeholderTempId) audioPlaceholderRevertsRef.current.delete(placeholderTempId);
       return handleEnviarArquivo(file, {
         tipo: "voice",
         enqueueAudio: true,
-        ...(placeholderTempId ? { placeholderTempId, placeholderRevert } : {}),
+        ...(placeholderTempId
+          ? {
+              placeholderTempId,
+              placeholderRevert: entrada?.revert ?? null,
+              // A bolha antecipada já consumiu a resposta: sem isto o envio leria a resposta
+              // aberta AGORA (outra mensagem, ou nenhuma) e apagaria a citação da bolha.
+              replyMeta: entrada?.citacao?.meta ?? null,
+              onPlaceholderDescartado: () => devolverCitacao(entrada?.citacao),
+            }
+          : {}),
       });
     },
-    [handleEnviarArquivo]
+    [devolverCitacao, handleEnviarArquivo]
   );
 
   const handleAdicionarNotaInterna = useCallback(
@@ -4419,7 +4448,7 @@ function ConversaViewBody() {
           onCancel={clearPending}
           onConfirmSendFile={handleConfirmSendFile}
           onConfirmSendImageMobile={handleConfirmSendImageMobile}
-          replyNotice={Boolean(replyTo)}
+          replyPreview={replyTo && !editingMessage ? replyBarPreview : null}
         />
 
         <ConversaComposer

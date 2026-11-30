@@ -12,6 +12,7 @@ import {
   isUneditedImageSend,
   rotateImageBlobUrl,
 } from "./utils/imageCropExport.js";
+import MediaReplyNote from "./components/MediaReplyNote";
 
 const DRAW_WIDTH_NORM = 0.018;
 
@@ -77,7 +78,7 @@ export default function ImageSendPreviewMobile({
   onCancel,
   onSend,
   sendIcon,
-  replyNotice = false,
+  replyPreview = null,
 }) {
   const imgRef = useRef(null);
   const stageRef = useRef(null);
@@ -604,14 +605,7 @@ export default function ImageSendPreviewMobile({
         </button>
       </div>
 
-          {replyNotice ? (
-            /* Responder com mídia (26/11/2026): o envio de arquivo ainda não leva citação (falta o
-               backend). Avisa em vez de deixar o atendente achar que citou; a citação continua
-               pronta para a próxima mensagem de texto. */
-            <p className="wa-mediaPreview-replyNote" role="note">
-              A mídia vai sem a citação — ela continua pronta para a próxima mensagem de texto.
-            </p>
-          ) : null}
+      <MediaReplyNote replyPreview={replyPreview} />
       <div className="wa-mediaPreview-composer">
         <div className="wa-mediaPreview-inputWrap">
           <textarea

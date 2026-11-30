@@ -39,6 +39,7 @@ function getFileTypeInfo(file) {
 }
 import { IconSend, IconClose } from "../conversaViewIcons";
 import { useMobileOverlayBack } from "../../atendimento/useMobileOverlayBack";
+import MediaReplyNote from "./MediaReplyNote";
 
 const ImageSendPreviewMobile = lazy(() => import("../ImageSendPreviewMobile.jsx"));
 
@@ -78,7 +79,7 @@ function PendingMediaPreview({
   onCancel,
   onConfirmSendFile,
   onConfirmSendImageMobile,
-  replyNotice = false,
+  replyPreview = null,
 }) {
   const useUnifiedImageSendPreview =
     pendingFile &&
@@ -251,7 +252,7 @@ function PendingMediaPreview({
           onCancel={onCancel}
           onSend={onConfirmSendImageMobile}
           sendIcon={<IconSend />}
-          replyNotice={replyNotice}
+          replyPreview={replyPreview}
         />
       </Suspense>
     );
@@ -376,14 +377,7 @@ function PendingMediaPreview({
         })()}
       </div>
 
-          {replyNotice ? (
-            /* Responder com mídia (26/11/2026): o envio de arquivo ainda não leva citação (falta o
-               backend). Avisa em vez de deixar o atendente achar que citou; a citação continua
-               pronta para a próxima mensagem de texto. */
-            <p className="wa-mediaPreview-replyNote" role="note">
-              A mídia vai sem a citação — ela continua pronta para a próxima mensagem de texto.
-            </p>
-          ) : null}
+      <MediaReplyNote replyPreview={replyPreview} />
       <div className="wa-mediaPreview-composer">
         <div className="wa-mediaPreview-inputWrap">
           <textarea

@@ -340,6 +340,8 @@ function buildArquivoReconcileRow(row, conversaId) {
     ...(row.tamanho != null ? { tamanho: row.tamanho } : {}),
     ...(row.tamanho_bytes != null ? { tamanho_bytes: row.tamanho_bytes } : {}),
     ...(fileLastModified != null ? { file_last_modified: fileLastModified } : {}),
+    // Sem citação na resposta o campo nem entra: `{...bolha, ...linha}` mantém a da bolha.
+    ...(row.reply_meta && typeof row.reply_meta === "object" ? { reply_meta: row.reply_meta } : {}),
   };
 }
 
