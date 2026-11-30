@@ -9,6 +9,7 @@ import { useWhatsappInstancesStore } from "../chats/whatsappInstancesStore";
 import { applyDocumentTitle } from "../socket/socket";
 import { useMatchMedia } from "../hooks/useMatchMedia";
 import { WA_ATENDIMENTO_CHAT_HISTORY_KEY } from "../atendimento/atendimentoMobileHistory";
+import { depoisDoVoltarEmVoo, haVoltarEmVoo } from "../atendimento/useMobileOverlayBack";
 import AtendimentoEmptyState from "../atendimento/AtendimentoEmptyState";
 
 const ChatList = lazy(() => import("../chats/chatList"));
@@ -77,6 +78,32 @@ export default function Atendimento() {
   const openConversaId = location.state?.openConversaId;
   const hasSelectedConversa = selectedId != null && selectedId !== "";
 
+  /*
+   * ORDEM IMPORTA: os dois pedidos de abertura (state e ?conversa=) rodam ANTES do efeito que empilha
+   * a entrada da conversa. Se já havia conversa selecionada ao montar, empilhar primeiro deixava o
+   * pedido preso na entrada de BAIXO (o replace só limpa a do topo), e voltar para ela reabria a
+   * conversa — inclusive uma recém-excluída, com tela de erro (30/11/2026).
+   */
+  useEffect(() => {
+    if (openConversaId) {
+      carregarConversa(openConversaId);
+      navigate("/atendimento", { replace: true, state: {} });
+    }
+  }, [openConversaId, carregarConversa, navigate]);
+
+  useEffect(() => {
+    const q = searchParams.get("conversa");
+    if (q) {
+      carregarConversa(q);
+      /*
+       * `replace` é opção do 2.º argumento — dentro do objeto de destino era ignorado e cada
+       * abertura por ?conversa= empilhava uma entrada no histórico: o «voltar» do browser
+       * caía outra vez no URL com o parâmetro e reabria a conversa em ciclo.
+       */
+      navigate({ pathname: "/atendimento", search: "" }, { replace: true });
+    }
+  }, [searchParams, carregarConversa, navigate]);
+
   /**
    * Empilha um nível no histórico ao abrir conversa no celular: o «voltar» do aparelho
    * remove só essa camada e volta à lista, em vez de sair do app / fechar o WebView.
@@ -100,6 +127,25 @@ export default function Atendimento() {
 
     if (selectedId == null) {
       prevSelectedRef.current = selectedId;
+      return;
+    }
+
+    /*
+     * Abriu com um back nosso ainda a caminho (acabou de excluir um contato e tocou noutra
+     * conversa): `history.state` ainda é o da entrada que está saindo. Decidir agora reusaria
+     * uma entrada prestes a sumir, e o popstate fecharia a conversa recém-aberta. Espera chegar.
+     */
+    if (prev == null && haVoltarEmVoo()) {
+      prevSelectedRef.current = selectedId;
+      depoisDoVoltarEmVoo(() => {
+        if (useConversaStore.getState().selectedId == null) return;
+        const estado =
+          window.history.state && typeof window.history.state === "object" ? window.history.state : {};
+        if (!estado[WA_ATENDIMENTO_CHAT_HISTORY_KEY]) {
+          window.history.pushState({ ...estado, [WA_ATENDIMENTO_CHAT_HISTORY_KEY]: 1 }, "", url);
+        }
+        mobileHistoryArmedRef.current = true;
+      });
       return;
     }
 
@@ -139,6 +185,11 @@ export default function Atendimento() {
       if (sid == null) return;
 
       const nextHasMarker = !!event?.state?.[WA_ATENDIMENTO_CHAT_HISTORY_KEY];
+      /* Back nosso, não do atendente: consumiu a entrada da conversa que foi excluída. Não fecha a
+         que ele abriu nesse meio-tempo. As DUAS checagens são precisas: no `window` o Chrome chama
+         os ouvintes de popstate na ordem de registro (mesmo os de captura), e o do hook só nasce
+         com a 1.ª camada — rodou antes deste → já marcou o evento; depois → o contador ainda vale. */
+      if (!nextHasMarker && (event?.__waOverlayIgnorado || haVoltarEmVoo())) return;
       if (nextHasMarker) {
         mobileHistoryArmedRef.current = true;
         return;
@@ -170,28 +221,8 @@ export default function Atendimento() {
   }, [isAtendimentoMobileNav]);
 
   useEffect(() => {
-    if (openConversaId) {
-      carregarConversa(openConversaId);
-      navigate("/atendimento", { replace: true, state: {} });
-    }
-  }, [openConversaId, carregarConversa, navigate]);
-
-  useEffect(() => {
     useWhatsappInstancesStore.getState().load();
   }, []);
-
-  useEffect(() => {
-    const q = searchParams.get("conversa");
-    if (q) {
-      carregarConversa(q);
-      /*
-       * `replace` é opção do 2.º argumento — dentro do objeto de destino era ignorado e cada
-       * abertura por ?conversa= empilhava uma entrada no histórico: o «voltar» do browser
-       * caía outra vez no URL com o parâmetro e reabria a conversa em ciclo.
-       */
-      navigate({ pathname: "/atendimento", search: "" }, { replace: true });
-    }
-  }, [searchParams, carregarConversa, navigate]);
 
   return (
     <div className={`atendimento-layout ${selectedId ? "conversation-open" : ""}`}>

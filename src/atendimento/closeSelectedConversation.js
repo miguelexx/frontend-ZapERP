@@ -1,6 +1,6 @@
 import { useConversaStore } from "../conversa/conversaStore";
 import { WA_ATENDIMENTO_CHAT_HISTORY_KEY } from "./atendimentoMobileHistory";
-import { voltarAlemDasCamadas } from "./useMobileOverlayBack";
+import { voltarAlemDasCamadas, voltarQuandoAsCamadasAssentarem } from "./useMobileOverlayBack";
 
 function clearConversaQueryParam() {
   if (typeof window === "undefined") return;
@@ -13,6 +13,26 @@ function clearConversaQueryParam() {
   } catch {
     /* ignore */
   }
+}
+
+/**
+ * A conversa saiu da tela sem passar pelo "voltar" (contato excluído): no celular sobra no
+ * histórico a entrada que ela empilhou ao abrir, e o voltar seguinte, na lista, caía nela sem
+ * fazer nada (29/11/2026). Só consome se, na hora, não houver conversa aberta e a entrada atual
+ * ainda for a da conversa. Chamada explícita de propósito: numa limpeza de sessão, um back
+ * automático cancelaria o redirecionamento para /login (`voltar()` também recusa sem sessão, para
+ * a exclusão que responde no meio desse redirecionamento).
+ */
+export function consumirEntradaDaConversaFechada() {
+  voltarQuandoAsCamadasAssentarem(() => {
+    const { selectedId } = useConversaStore.getState();
+    if (selectedId != null && selectedId !== "") return false;
+    try {
+      return Boolean(window.history.state?.[WA_ATENDIMENTO_CHAT_HISTORY_KEY]);
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**

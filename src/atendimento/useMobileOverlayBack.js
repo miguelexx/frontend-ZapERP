@@ -34,6 +34,9 @@ import { useEffect, useRef } from "react";
  */
 
 let ignorarPops = 0;
+/* O back da seta do cabeçalho está a caminho. Não entra em `ignorarPops`: esse popstate TEM de
+   fechar a conversa. */
+let setaEmVoo = false;
 let ouvinteGlobal = false;
 /** Entradas que este hook empilhou, na ordem do histórico (a última é o topo). */
 const pilha = [];
@@ -63,8 +66,19 @@ function sincronizarPilha() {
   pilha.length = idx + 1;
 }
 
+/* Sessão caiu (401/sair): o `location.href = "/login"` já está a caminho, e um back nosso o
+   CANCELA — o atendente ficava no Atendimento vazio, sem sessão (30/11/2026). http.js e
+   clearSession removem a chave ANTES de redirecionar. */
+function sessaoEncerrada() {
+  try {
+    return !window.localStorage.getItem("zap_erp_auth");
+  } catch {
+    return false;
+  }
+}
+
 function voltar(passos) {
-  if (passos <= 0) return;
+  if (passos <= 0 || sessaoEncerrada()) return;
   ignorarPops += 1;
   try {
     if (passos === 1) window.history.back();
@@ -126,6 +140,7 @@ function garantirOuvinteGlobal() {
   window.addEventListener(
     "popstate",
     (e) => {
+      if (e.isTrusted !== false) setaEmVoo = false;
       // Evento sintético (swBridge) não é a resposta de um back nosso.
       if (e.isTrusted !== false && ignorarPops > 0) {
         ignorarPops -= 1;
@@ -182,12 +197,51 @@ export function voltarAlemDasCamadas(passosExtras = 1) {
   fechando.clear();
   const passos = pilha.length + Math.max(0, passosExtras);
   if (passos <= 0) return;
+  garantirOuvinteGlobal();
+  setaEmVoo = true;
   try {
     if (passos === 1) window.history.back();
     else window.history.go(-passos);
   } catch {
-    /* ignore */
+    setaEmVoo = false;
   }
+}
+
+/** Um back disparado por nós ainda não chegou: `history.state` é o da entrada que está SAINDO. */
+export function haVoltarEmVoo() {
+  return ignorarPops > 0;
+}
+
+/** Roda `fn` já ou, com um back nosso em voo, quando ele chegar (FIFO com as camadas). */
+export function depoisDoVoltarEmVoo(fn) {
+  if (ignorarPops <= 0) {
+    fn();
+    return;
+  }
+  pushesPendentes.push(fn);
+  if (!timerPendentes) timerPendentes = setTimeout(executarPendentes, ESPERA_MAX_POP_MS);
+}
+
+/**
+ * Consome UMA entrada abaixo das camadas depois que todas as que estão fechando se assentarem
+ * (29/11/2026). Voltar no mesmo tique em que o painel fecha faria o back do painel e este
+ * correrem juntos e passar do ponto. `aindaVale` é reavaliado até o último instante: se o
+ * atendente já abriu outra conversa ou saiu da página, não mexe no histórico. Espera também o
+ * back da seta: dois backs juntos passariam da lista e sairiam do Atendimento. Sem prazo próprio
+ * para ele: se não chegar, as tentativas acabam e o histórico fica como está.
+ */
+export function voltarQuandoAsCamadasAssentarem(aindaVale, tentativas = 40) {
+  if (!ehCelular()) return;
+  garantirOuvinteGlobal();
+  const tentar = (restam) => {
+    if (!aindaVale()) return;
+    if (setaEmVoo || ignorarPops > 0 || timerFechar || fechando.size > 0 || pilha.length > 0) {
+      if (restam > 0) setTimeout(() => tentar(restam - 1), 25);
+      return;
+    }
+    voltar(1);
+  };
+  setTimeout(() => tentar(tentativas), 0);
 }
 
 let seq = 0;

@@ -18,6 +18,7 @@ import { removeChatIdFromFilterRowCaches } from "../chats/chatListSidebarCache";
 import { getAvatarImageSrc } from "../utils/avatarProxyUrl";
 import { avatarInitials, getAvatarColor } from "../utils/avatarColor";
 import { useMobileOverlayBack } from "../atendimento/useMobileOverlayBack";
+import { consumirEntradaDaConversaFechada } from "../atendimento/closeSelectedConversation";
 import ConfirmDialog from "../components/feedback/ConfirmDialog";
 import { friendlyErrorMessage } from "../utils/friendlyApiError";
 import { User } from "lucide-react";
@@ -580,13 +581,21 @@ export default function SidebarCliente({
       try {
         removeChatIdFromFilterRowCaches(undefined, convId);
       } catch (_) {}
-      useConversaStore.getState().setSelectedId?.(null);
-      useConversaStore.setState({
-        conversa: null,
-        mensagens: [],
-        tags: [],
-      });
-      onClose?.();
+      /* A exclusão demora (passa pelo WhatsApp): nesse tempo o atendente pode ter voltado à lista
+         e aberto OUTRA conversa. Só limpa a tela se a excluída ainda for a aberta (29/11/2026:
+         limpava a que estivesse aberta, no celular e no computador). */
+      const abertaAgora = useConversaStore.getState().selectedId;
+      const nenhumaAberta = abertaAgora == null || abertaAgora === "";
+      if (nenhumaAberta || String(abertaAgora) === String(convId)) {
+        useConversaStore.getState().setSelectedId?.(null);
+        useConversaStore.setState({
+          conversa: null,
+          mensagens: [],
+          tags: [],
+        });
+        onClose?.();
+        consumirEntradaDaConversaFechada();
+      }
       showToast?.(
         noWhatsapp.ok
           ? { type: "success", title: "Contato excluído", message: "Conversa, mensagens e cadastro foram removidos, também no WhatsApp do celular." }
