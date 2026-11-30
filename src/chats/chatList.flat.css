@@ -484,10 +484,11 @@ html body .app-layout #main-content .chat-list-root .chat-list-title {
   -webkit-line-clamp: none;
 }
 
-/* Com mensagens por ler o nome pesa ainda mais — era 500 contra 400, agora
-   700 contra 600, para o degrau continuar a notar-se. */
+/* Com mensagens por ler o nome NÃO engrossa (30/11/2026, pedido do Miguel: o card
+   ficava poluído). O peso repete-se aqui porque o chatList.css tem regra própria
+   para `.has-unread`. */
 html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-title {
-  font-weight: 700 !important;
+  font-weight: 600 !important;
 }
 
 /* Mais pequena que o nome, para o contraste de tamanho fazer o trabalho junto
@@ -987,35 +988,12 @@ html body .app-layout #main-content .chat-list-root .chat-list-tag-mini--colored
 
 html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-time {
   color: var(--zs-accent-text) !important;
-  font-weight: 500 !important;
 }
 
 /*
- * Não lida que se VÊ (26/11/2026, C14). Sobrava só o nome 600→700 e a hora azul; a prévia
- * era idêntica à de uma conversa lida. Sem reintroduzir a pílula de contagem (saiu no
- * 0c2dd6d37 pela largura da coluna 2 — doc 07):
- *  - prévia em peso 600 e na cor do nome, como no WhatsApp;
- *  - ponto de 8px na tinta da hora, DENTRO da faixa 1 (é o ::after da própria hora, que é
- *    flex com gap de 4px). Custa ~12px de largura só à coluna da hora; a faixa 2 (selo)
- *    e a altura da linha não mudam — o estimador fica intacto.
- * Para voltar atrás, basta apagar este bloco.
+ * Não lida fica só na cor da hora (30/11/2026, pedido do Miguel). O ponto azul ao lado da
+ * hora e a prévia em negrito (C14, 26/11) poluíam o card e saíram — não voltar com eles.
  */
-html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-preview-line .chat-list-preview,
-html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-preview-line .chat-list-previewText,
-html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-preview-line .chat-list-previewDur:not(.is-accent),
-html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread .chat-list-preview-line .chat-list-previewContactText {
-  font-weight: 600 !important;
-  color: var(--zs-text) !important;
-}
-
-html body .app-layout #main-content .chat-list-root .chat-list-row.has-unread:not(.is-opening) .chat-list-time::after {
-  content: "";
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--zs-accent-text);
-}
 
 /* -----------------------------------------------------------------------
    Superfícies do browser — foco, seleção e barra de scroll saem do tema
