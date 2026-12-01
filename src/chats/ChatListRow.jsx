@@ -48,6 +48,7 @@ import {
   getAtendimentoAssigneeNames,
   resolveListaAudioDurationSec,
 } from "./chatListRowAtendimento";
+import { AguardandoRetornoIndicador } from "../disponibilidade/SmartStatusButton";
 import { chatRowPropsAreEqual } from "./chatListRowCompare";
 import { useWhatsappLabelsStore, selectConversationLabels } from "./whatsappLabelsStore";
 import {
@@ -1753,6 +1754,7 @@ function ChatRow({
                   <Star size={13} strokeWidth={1.8} fill="currentColor" aria-hidden="true" />
                 </span>
               ) : null}
+              <AguardandoRetornoIndicador conversaId={id} />
               {isGroup ? (
                 <span className="chat-list-badge-grupo" title="Conversa de grupo">Grupo</span>
               ) : null}

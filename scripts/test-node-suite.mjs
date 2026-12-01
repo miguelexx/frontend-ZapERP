@@ -46,6 +46,7 @@ const tests = [
   "test-chat-search-prefix.mjs",
   "test-company-timezone.mjs",
   "test-ranking-gamificado.mjs",
+  "test-smart-status.mjs",
   "test-importar-clientes-helpers.mjs",
   "test-image-send-edit.mjs",
   "test-foto-mobile-pipeline.mjs",

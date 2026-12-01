@@ -1,3 +1,4 @@
+import { ehMensagemRespostaAusencia } from "../utils/respostaAusencia.js"
 import { io } from "socket.io-client"
 import { useChatStore, getChatByIdFromStore, getChatsByIdIndex } from "../chats/chatsStore"
 import { contactIdentitiesConflict } from "../chats/chatContactIdentity"
@@ -428,6 +429,8 @@ function resolveOptimisticModoSimplesAguardando(msg) {
 }
 
 function buildModoSimplesOptimisticPatch(msg) {
+  // Resposta automática de ausência (Smart Status) não passa a vez para o cliente.
+  if (ehMensagemRespostaAusencia(msg)) return null
   const aguardando = resolveOptimisticModoSimplesAguardando(msg)
   if (!aguardando) return null
   return {

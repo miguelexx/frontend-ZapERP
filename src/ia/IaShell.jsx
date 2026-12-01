@@ -18,6 +18,7 @@ const AutomacoesSection = lazy(() => import("./automacoes/AutomacoesSectionContr
 const AlertasSection = lazy(() => import("./alertas/AlertasAtendimentoSection"));
 const LogsSection = lazy(() => import("./logs/LogsSection"));
 const RankingTab = lazy(() => import("../ranking/RankingTab"));
+const DisponibilidadeTab = lazy(() => import("../disponibilidade/admin/DisponibilidadeTab"));
 
 export const IA_TABS = [
   { id: "chatbot", label: "Chatbot de Triagem" },
@@ -27,6 +28,7 @@ export const IA_TABS = [
   { id: "alertas", label: "Alertas de Atendimento" },
   { id: "logs", label: "Logs do bot" },
   { id: "ranking", label: "Ranking" },
+  { id: "disponibilidade", label: "Disponibilidade dos Atendentes" },
 ];
 
 function resolveTab(value) {
@@ -84,6 +86,7 @@ export default function IaShell() {
           {activeTab === "alertas" ? <AlertasSection companyKey={companyKey} /> : null}
           {activeTab === "logs" ? <LogsSection companyKey={companyKey} /> : null}
           {activeTab === "ranking" ? <RankingTab /> : null}
+          {activeTab === "disponibilidade" ? <DisponibilidadeTab /> : null}
         </Suspense>
       </div>
     </div>

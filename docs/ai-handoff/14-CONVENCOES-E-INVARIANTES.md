@@ -81,6 +81,17 @@
   Reservar nos dois volta a deixar a faixa morta debaixo do composer.
 - Mobile 640px: lista XOR chat; `popstate` só fecha UI.
 
+## Smart Status (01/12/2026)
+
+- Tudo em `src/disponibilidade/` (CSS `.dsp-*`/`.dspa-*`); ponte no `MainLayout`, botão no `ChatListHeaderBar`,
+  aba no `IaShell`. Invisível enquanto `GET /api/disponibilidade/resumo` não devolver `ativo: true` (inclui 404).
+- **Quem decide "a vez é de quem?" pela última mensagem usa `direcaoEfetiva(msg)`** (`utils/respostaAusencia.js`), nunca
+  `msg.direcao` cru: a resposta automática de ausência é saída, mas o cliente continua esperando.
+- O horário na pílula do botão só aparece se couber **sem cortar a logo** (medido em `useCabeHora`).
+- Prévia da mensagem espelha o backend; `scripts/test-smart-status.mjs` compara os dois.
+- Formulários usam `useFormAtendente` (rebase campo a campo): nunca trocar o formulário inteiro num reload nem mantê-lo
+  inteiro — o primeiro perde a digitação, o segundo reverte o gestor ao salvar.
+
 ## Permissões e rotas
 
 - Menu e rota devem usar o **mesmo** predicado (`can` / helper / `company_id === 1`).

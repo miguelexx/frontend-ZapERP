@@ -1,3 +1,4 @@
+import { ehMensagemRespostaAusencia } from "../utils/respostaAusencia.js"
 import { create } from "zustand"
 import {
   chatListsStoreEquivalent,
@@ -746,7 +747,8 @@ export const useChatStore = create((set, get) => ({
       const atividade = msg?.criado_em || cur.ultima_atividade
       const atividadeChanged = String(cur.ultima_atividade ?? "") !== String(atividade ?? "")
       const dirOut =
-        msg?.direcao === "out" || msg?.fromMe === true || String(msg?.direcao || "").toLowerCase() === "outbound"
+        (msg?.direcao === "out" || msg?.fromMe === true || String(msg?.direcao || "").toLowerCase() === "outbound") &&
+        !ehMensagemRespostaAusencia(msg)
       const mergedRow = {
         ...cur,
         ultima_mensagem: msg,
@@ -807,9 +809,10 @@ export const useChatStore = create((set, get) => ({
       )
       const atividade = atividadeMs > 0 ? new Date(atividadeMs).toISOString() : cur.ultima_atividade
       const dirOut =
-        mergedUm?.direcao === "out" ||
-        mergedUm?.fromMe === true ||
-        String(mergedUm?.direcao || "").toLowerCase() === "outbound"
+        (mergedUm?.direcao === "out" ||
+          mergedUm?.fromMe === true ||
+          String(mergedUm?.direcao || "").toLowerCase() === "outbound") &&
+        !ehMensagemRespostaAusencia(mergedUm)
       const extra = rowPatch && typeof rowPatch === "object" ? rowPatch : {}
       const next = chats.slice()
       next[idx] = {

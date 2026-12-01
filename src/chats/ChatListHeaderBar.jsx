@@ -6,6 +6,7 @@ import { IconFileInvoice, IconRefresh, IconUserPlus, IconUsers, IconWorld } from
 import useMotionPresence from "../components/ui/useMotionPresence";
 import ConfirmDialog from "../components/feedback/ConfirmDialog";
 import { hasPendingUploadBytes } from "../conversa/uploadProgressStore";
+import SmartStatusButton from "../disponibilidade/SmartStatusButton";
 
 /**
  * Recarrega depois que o atendente JÁ confirmou no ConfirmDialog (A3-05, 27/11/2026). Sem isto o
@@ -182,6 +183,9 @@ function ChatListHeaderBar({
             <IconFileInvoice size={17} stroke={1.7} aria-hidden="true" />
           </HeaderButton>
         ) : null}
+
+        {/* Smart Status: some sozinho quando desligado para a empresa ou para a pessoa. */}
+        <SmartStatusButton />
 
         <HeaderButton
           title="Recarregar página"

@@ -9,6 +9,7 @@ import {
   exibirBadgePagamentoConcluido,
 } from "../utils/conversaUtils";
 import { parseToDate } from "../utils/parseToDate.js";
+import { direcaoEfetiva } from "../utils/respostaAusencia.js";
 import { getContactDisplay } from "./chatListDisplay";
 import { useWhatsappLabelsStore } from "./whatsappLabelsStore";
 import { useWhatsappInstancesStore } from "./whatsappInstancesStore";
@@ -146,10 +147,12 @@ export function getLastDirection(chat) {
   const m0 = chat?.mensagens?.[0] ?? chat?.messages?.[0];
   const last = getLastMessage(chat);
 
-  push(preview?.direcao, preview?.criado_em);
-  push(ultima?.direcao, ultima?.criado_em);
-  push(m0?.direcao, m0?.criado_em);
-  push(last?.direcao, last?.criado_em);
+  // direcaoEfetiva: a resposta automática de ausência (Smart Status) não é resposta — a vez
+  // continua sendo da equipe.
+  push(direcaoEfetiva(preview), preview?.criado_em);
+  push(direcaoEfetiva(ultima), ultima?.criado_em);
+  push(direcaoEfetiva(m0), m0?.criado_em);
+  push(direcaoEfetiva(last), last?.criado_em);
 
   if (!candidates.length) return "";
 
@@ -488,7 +491,7 @@ export function getEsperaMinutosAnchorIso(c, pendentesIdSet, user) {
   if (!isConversaAguardandoFuncionario(c, pendentesIdSet)) return "";
 
   const lastDir = getLastDirection(c);
-  const previewDir = normalizeDirection(c?.ultima_mensagem_preview?.direcao);
+  const previewDir = normalizeDirection(direcaoEfetiva(c?.ultima_mensagem_preview));
   const lastMsgTs = getListaUltimaMensagemCriadoEm(c);
   const ultimaAtiv = c?.ultima_atividade != null ? String(c.ultima_atividade).trim() : "";
   const pendenteSupervisor = c?.id != null && pendentesIdSet?.has?.(String(c.id));
