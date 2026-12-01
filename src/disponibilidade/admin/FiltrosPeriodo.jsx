@@ -18,8 +18,23 @@ export function paraParams(f) {
 /** Filtros de período, atendente, departamento e tipo (histórico e indicadores). */
 export default function FiltrosPeriodo({ equipe, filtros, onMudar, tipos = null, children }) {
   const set = (p) => onMudar({ ...filtros, ...p });
+  const tz = equipe.fuso?.timezone;
+  const hoje = dataLocal(tz);
+  const atalhos = [
+    { rotulo: "Hoje", de: hoje, ate: hoje },
+    { rotulo: "Ontem", de: dataLocal(tz, -1), ate: dataLocal(tz, -1) },
+    { rotulo: "7 dias", de: dataLocal(tz, -6), ate: hoje },
+    { rotulo: "30 dias", de: dataLocal(tz, -29), ate: hoje },
+    { rotulo: "Este mês", de: `${hoje.slice(0, 8)}01`, ate: hoje },
+  ];
   return (
     <div className="dspa-filtros dspa-filtros--periodo" role="search">
+      <div className="dspa-status" role="group" aria-label="Período">
+        {atalhos.map((a) => {
+          const ativo = filtros.de === a.de && filtros.ate === a.ate;
+          return <button key={a.rotulo} type="button" className={`dspa-chip${ativo ? " is-ativo" : ""}`} aria-pressed={ativo} onClick={() => set({ de: a.de, ate: a.ate })}>{a.rotulo}</button>;
+        })}
+      </div>
       <label className="dspa-data">De <input type="date" className="dsp-input" value={filtros.de} max={filtros.ate} onChange={(e) => e.target.value && set({ de: e.target.value })} /></label>
       <label className="dspa-data">Até <input type="date" className="dsp-input" value={filtros.ate} min={filtros.de} onChange={(e) => e.target.value && set({ ate: e.target.value })} /></label>
       <select className="dsp-input" aria-label="Atendente" value={filtros.usuario_id} onChange={(e) => set({ usuario_id: e.target.value })}>

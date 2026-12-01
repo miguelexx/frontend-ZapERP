@@ -95,8 +95,9 @@ test("janela individual: inicia pausa, botão muda de status e volta ao atendime
   await expect(botao(page)).toBeVisible();
   await botao(page).click();
   const dlg = page.getByRole("dialog", { name: "Minha disponibilidade" });
-  await expect(dlg.getByText("Gerencie seus horários, ausências e respostas automáticas.")).toBeVisible();
-  await dlg.getByRole("button", { name: "Iniciar pausa" }).first().click();
+  await expect(dlg.getByText("Avise quando sair e o que o cliente recebe enquanto isso.")).toBeVisible();
+  await dlg.getByRole("button", { name: /^Pausa/ }).click();
+  await expect(dlg.getByText("O cliente não recebe aviso nesta ausência.")).toBeVisible();
   await dlg.getByRole("button", { name: "Iniciar pausa" }).last().click();
   await expect(dlg.getByRole("timer")).toHaveText(/\d\d:\d\d/);
   expect(estado.posts.find(([p]) => p === "/minha/iniciar")[1]).toEqual({ tipo: "pausa", duracao_min: 15, substituir: false });
@@ -122,7 +123,7 @@ test("retorno: saudação com o total e lista por maior tempo de espera", async 
   await page.getByRole("button", { name: "Visualizar atendimentos pendentes" }).click();
   const dlg = page.getByRole("dialog", { name: "Atendimentos pendentes" });
   await expect(dlg.locator(".dsp-pend strong").first()).toHaveText("Cliente Antigo");
-  await expect(dlg.getByText("há 40min")).toBeVisible();
+  await expect(dlg.getByText("há 40 min")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByText("Bem-vindo de volta!")).toHaveCount(0);
 });

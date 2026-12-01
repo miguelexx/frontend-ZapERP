@@ -524,6 +524,7 @@ export const CHAT_LIST_ROW_GAP = 0;
  * O arranjo medido é:
  *     nome [+ sublinhas]   |  hora
  *     prévia               |  selo
+ *     (faixa de aviso: reaberta por falta / reaberto pelo cliente)
  *     (faixa de etiquetas do WhatsApp)
  *     (faixa de tags)
  */
@@ -539,11 +540,11 @@ const ROW_METRICS = {
   preview: 18,
   /** margin-top de `.chat-list-row-mid` / `.chat-list-statusRow` */
   gap: 2,
-  /** faixa de etiquetas ou de tags: 4 de margem + 20 de conteúdo */
+  /** faixa de aviso, de etiquetas ou de tags: 4 de margem + 20 de conteúdo */
   extraRow: 24,
   /** selo simples */
   badge: 20,
-  /** selo com segunda linha (cobrança, reaberta por falta, pagamento concluído) */
+  /** selo com segunda linha (cobrança, pagamento concluído) */
   badgeStack: 44,
   minRow: 64,
   /** folga para arredondamento de fonte entre sistemas */
@@ -554,16 +555,35 @@ const ROW_METRICS = {
 function seloTemSegundaLinha(chat) {
   if (isCobrancaFinanceiraStatus(chat)) return true;
   if (exibirBadgePagamentoConcluido(chat)) return true;
-  if (chat?.reaberta_por_falta_interacao === true) return true;
-  if (chat?.reaberta_falta_interacao_em) return true;
-  // Nota "Reaberto pelo cliente" — some sozinha ao fim de 2 minutos.
-  if (
-    typeof chat?.ui_hint_reaberto_ausencia_cliente === "number" &&
-    Date.now() - chat.ui_hint_reaberto_ausencia_cliente < 120000
-  ) {
-    return true;
-  }
   return false;
+}
+
+/**
+ * Aviso da faixa própria do card — a MESMA regra desenha a linha (ChatListRow) e reserva a altura
+ * aqui. "Reaberta por falta" só acompanha o selo "Aberta" (assumida/encerrada, o aviso perde o
+ * sentido); "Reaberto pelo cliente" some sozinho ao fim de 2 minutos.
+ * @returns {"reaberta_falta"|"reaberto_cliente"|null}
+ */
+export function avisoDoCard(chat) {
+  if (!chat || chat.sem_conversa || chat.atendimento_modo_simples || isGroupConversation(chat)) return null;
+  if (chat.aguardando_resposta_campanha === true) return null;
+  const status = String(getStatusAtendimentoEffective(chat) || "");
+  const aberta =
+    (status === "" || status === "aberta") &&
+    chat.exibir_badge_aberta === true &&
+    !resolveModoSimplesAguardandoEffective(chat);
+  if (aberta && (chat.reaberta_por_falta_interacao === true || Boolean(chat.reaberta_falta_interacao_em))) {
+    return "reaberta_falta";
+  }
+  const hint = chat.ui_hint_reaberto_ausencia_cliente;
+  if (
+    (aberta || status === "em_atendimento" || status === "aguardando_cliente") &&
+    typeof hint === "number" &&
+    Date.now() - hint < 120000
+  ) {
+    return "reaberto_cliente";
+  }
+  return null;
 }
 
 /**
@@ -633,6 +653,7 @@ export function estimateChatListRowSize(
 
   // ---- faixas extra, de largura inteira ----
   let extras = 0;
+  if (!modoSimples && avisoDoCard(chat)) extras += m.extraRow;
   if (!modoSimples && !isGroup) {
     if (chat?.id != null) {
       const etiquetas = useWhatsappLabelsStore.getState().byConversa?.[String(chat.id)];

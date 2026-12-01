@@ -98,7 +98,9 @@ export default function DisponibilidadeGlobalBridge() {
       if (ENCERRAM_LEMBRETE.has(p.motivo)) st.getState().fecharAviso();
       st.getState().bumpMinha();
       recarregar();
-      if (p.motivo === "encerrada" && p.motivo_fim === "retorno_automatico") {
+      if (p.motivo === "iniciada" && p.origem === "gestor") {
+        useNotificationStore.getState().showToast({ type: "info", title: "Um gestor alterou seu status", message: "Você está em ausência. Para voltar, abra Minha disponibilidade.", actionLabel: "Abrir", onAction: () => st.getState().abrirModal() });
+      } else if (p.motivo === "encerrada" && p.motivo_fim === "retorno_automatico") {
         useNotificationStore.getState().showToast({ type: "success", title: "Você está disponível novamente", message: "Sua ausência terminou no horário previsto." });
       } else if (p.motivo === "encerrada" && p.motivo_fim === "encerrada_gestor") {
         useNotificationStore.getState().showToast({ type: "info", title: "Sua ausência foi finalizada", message: "Um gestor encerrou sua ausência." });

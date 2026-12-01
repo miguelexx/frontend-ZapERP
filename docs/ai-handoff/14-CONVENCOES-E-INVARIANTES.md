@@ -89,6 +89,9 @@
   `msg.direcao` cru: a resposta automática de ausência é saída, mas o cliente continua esperando.
 - O horário na pílula do botão só aparece se couber **sem cortar a logo** (medido em `useCabeHora`).
 - Prévia da mensagem espelha o backend; `scripts/test-smart-status.mjs` compara os dois.
+- A aba do gestor rola com a página (`.ia-content--disp`): não devolver a rolagem interna, ela escondia a barra de salvar.
+- `PainelAusencia` é um só para o atendente e para o gestor; mostra ANTES de confirmar o que o cliente recebe
+  (`avisoDaAusencia`, com o que está SALVO, não com a edição em andamento).
 - Formulários usam `useFormAtendente` (rebase campo a campo): nunca trocar o formulário inteiro num reload nem mantê-lo
   inteiro — o primeiro perde a digitação, o segundo reverte o gestor ao salvar.
 

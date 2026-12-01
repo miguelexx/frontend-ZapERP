@@ -1379,6 +1379,9 @@ export default function ChatList() {
         setMensagensDisparadasCount((n) => Math.max(0, (Number(n) || 0) + delta));
       }
     };
+    // Reabertura: a trava local de encerramento sai mesmo que o card só chegue depois, pelo GET.
+    if (isReopen) optimisticRemovedMinhaFilaRef.current.delete(id);
+
     const bumpMinhaFilaChip = (delta) => {
       setChatFilterCounts((prev) => applyChatFilterCountsDelta(prev, ["minha_fila"], delta));
     };
@@ -1528,7 +1531,20 @@ export default function ChatList() {
           setMinhaFilaList(next);
           const nextCount = countDistinctConversas(next);
           setMinhaFilaCount((prev) => (prev === nextCount ? prev : nextCount));
-          bumpMinhaFilaChip(1);
+          if (
+            activeView.tab === "minha_fila" &&
+            activeView.searchActive !== true &&
+            Array.isArray(minhaFilaListRef.current)
+          ) {
+            /* Lista ao vivo: o chip alcança o nº de cards, não soma 1 às cegas. O contador do
+               servidor pode já ter incluído esta conversa — somar deixava "4" com 3 cards. */
+            setChatFilterCounts((prev) => {
+              const falta = nextCount - (Number(prev?.minha_fila) || 0);
+              return falta > 0 ? applyChatFilterCountsDelta(prev, ["minha_fila"], falta) : prev;
+            });
+          } else {
+            bumpMinhaFilaChip(1);
+          }
           if (!isReopen && !closedPatch && mutation.bumpStatusChips) bumpChipCounts(restored, 1);
         }
       }

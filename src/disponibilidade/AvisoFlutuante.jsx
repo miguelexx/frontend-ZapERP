@@ -76,7 +76,7 @@ function AvisoAlmoco({ aviso }) {
         Iniciar agora
       </button>
       {aviso.automatico ? (
-        <button type="button" className="dsp-btn dsp-btn--pequeno" disabled={ocupado} onClick={() => agir(() => adiarAlmoco(ADIAR_MIN), { title: "Almoço adiado", message: `O início foi adiado em ${ADIAR_MIN} minutos.` })}>
+        <button type="button" className="dsp-btn dsp-btn--pequeno" disabled={ocupado} onClick={() => agir(() => adiarAlmoco(ADIAR_MIN), { title: "Almoço adiado", message: `Começa ${ADIAR_MIN} minutos depois. O horário de volta continua o mesmo.` })}>
           Adiar {ADIAR_MIN} min
         </button>
       ) : null}

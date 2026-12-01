@@ -38,6 +38,7 @@ const tests = [
   "test-edit-window.mjs",
   "test-unread-and-minha-fila.mjs",
   "test-minha-fila-strict.mjs",
+  "test-card-realtime-policy.mjs",
   "test-search-status-media.mjs",
   "test-cache-reconnect.mjs",
   "test-connection-status.mjs",

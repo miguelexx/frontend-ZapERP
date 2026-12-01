@@ -1,12 +1,12 @@
 /** Smart Status — catálogo e funções puras (sem React, sem rede). */
 
 export const TIPOS = [
-  { id: "almoco", rotulo: "Horário de almoço", curto: "Almoço", cor: "laranja" },
-  { id: "pausa", rotulo: "Em pausa", curto: "Pausa", cor: "amarelo" },
-  { id: "reuniao", rotulo: "Em reunião", curto: "Reunião", cor: "azul" },
-  { id: "treinamento", rotulo: "Em treinamento", curto: "Treinamento", cor: "roxo" },
-  { id: "indisponivel", rotulo: "Indisponível", curto: "Indisponível", cor: "vermelho" },
-  { id: "personalizada", rotulo: "Ausência personalizada", curto: "Personalizada", cor: "ciano" },
+  { id: "almoco", acao: "Almoço", rotulo: "Horário de almoço", curto: "Almoço", cor: "laranja" },
+  { id: "pausa", acao: "Pausa", rotulo: "Em pausa", curto: "Pausa", cor: "amarelo" },
+  { id: "reuniao", acao: "Reunião", rotulo: "Em reunião", curto: "Reunião", cor: "azul" },
+  { id: "treinamento", acao: "Treinamento", rotulo: "Em treinamento", curto: "Treinamento", cor: "roxo" },
+  { id: "indisponivel", acao: "Ficar indisponível", rotulo: "Indisponível", curto: "Indisponível", cor: "vermelho" },
+  { id: "personalizada", acao: "Outra ausência", rotulo: "Ausência personalizada", curto: "Personalizada", cor: "ciano" },
 ];
 export const TIPO_POR_ID = Object.fromEntries(TIPOS.map((t) => [t.id, t]));
 
@@ -91,10 +91,10 @@ export function formatarRetorno(iso, tz, agoraMs = Date.now()) {
 export function formatarMinutos(min) {
   if (min == null || !Number.isFinite(Number(min))) return "—";
   const n = Math.max(0, Math.round(Number(min)));
-  if (n < 60) return `${n}min`;
+  if (n < 60) return `${n} min`;
   const h = Math.floor(n / 60);
   const m = n % 60;
-  return m ? `${h}h ${m}min` : `${h}h`;
+  return m ? `${h}h ${m} min` : `${h}h`;
 }
 
 /** Contagem regressiva: "00:42:10"; vencida → null. */
@@ -357,4 +357,72 @@ export function diffRegras(base, form) {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Frases que explicam a configuração (tela do atendente e do gestor)
+// ---------------------------------------------------------------------------
+
+const SEMANA = DIAS.map((d) => d.id);
+
+/** "Seg a Sex, 12:00–13:00" · dias diferentes viram grupos: "Seg a Qui, 12:00–13:00; Sex, 11:30–12:30". */
+export function resumoHorarios(linhas) {
+  const ativos = (linhas || []).filter((h) => h.ativo !== false && h.inicio && h.fim);
+  if (!ativos.length) return "";
+  const grupos = new Map();
+  for (const id of SEMANA) {
+    const h = ativos.find((x) => Number(x.dia_semana) === id);
+    if (!h) continue;
+    const k = `${h.inicio}–${h.fim}`;
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(SEMANA.indexOf(id));
+  }
+  const nome = (i) => DIAS[i].curto;
+  return [...grupos].map(([hora, pos]) => {
+    const partes = [];
+    for (let i = 0; i < pos.length; ) {
+      let j = i;
+      while (j + 1 < pos.length && pos[j + 1] === pos[j] + 1) j += 1;
+      if (j - i >= 2) partes.push(`${nome(pos[i])} a ${nome(pos[j])}`);
+      else for (let k = i; k <= j; k += 1) partes.push(nome(pos[k]));
+      i = j + 1;
+    }
+    return `${partes.join(", ")}, ${hora}`;
+  }).join("; ");
+}
+
+/** "hoje às 12:00", "amanhã às 12:00", "seg, 07/12 às 12:00". */
+export function formatarQuando(iso, tz, agoraMs = Date.now()) {
+  if (!iso) return "";
+  const dia = formatarData(iso, tz);
+  const hora = formatarHora(iso, tz);
+  if (dia === formatarData(new Date(agoraMs).toISOString(), tz)) return `hoje às ${hora}`;
+  if (dia === formatarData(new Date(agoraMs + 86400000).toISOString(), tz)) return `amanhã às ${hora}`;
+  return `${formatar(iso, tz, { weekday: "short" }).replace(".", "")}, ${dia} às ${hora}`;
+}
+
+/**
+ * O que o cliente recebe numa ausência deste tipo, com o que está SALVO. `texto` = mensagem já
+ * montada; sem texto, `motivo` explica por que ninguém é avisado.
+ */
+export function avisoDaAusencia({ tipo, dados, form, retornoIso, rotulo }) {
+  if (!form?.automacao_ativa) return { motivo: "As automações estão pausadas pelo gestor: o cliente não recebe aviso." };
+  const m = form.mensagens[tipo];
+  if (!m?.ativa) return { motivo: "O cliente não recebe aviso nesta ausência." };
+  const padrao = dados.textos_padrao?.[tipo] || "";
+  const soPadrao = dados.permite_mensagens_proprias === false;
+  return {
+    texto: renderizarMensagem(
+      (soPadrao ? "" : (m.texto || "").trim()) || padrao,
+      variaveisDaPrevia({
+        tipo,
+        usuario: dados.usuario,
+        empresaNome: dados.empresa_nome,
+        retornoIso,
+        timezone: dados.fuso?.timezone,
+        exporMotivo: form.expor_motivo,
+        rotulo: rotulo || form.personalizado_rotulo,
+      })
+    ),
+  };
 }

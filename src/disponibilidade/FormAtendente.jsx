@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { IconArrowBackUp, IconCopy } from "@tabler/icons-react";
+import { IconArrowBackUp, IconCopy, IconInfoCircle } from "@tabler/icons-react";
 import Switch from "../components/ui/Switch";
 import "../components/ui/switch.css";
 import {
@@ -12,6 +12,7 @@ import {
   minutosDaJanela,
   renderizarMensagem,
   replicarDiasUteis,
+  resumoHorarios,
   variaveisDaPrevia,
   variaveisDesconhecidas,
 } from "./disponibilidadeUtils";
@@ -30,8 +31,28 @@ export function LinhaSwitch({ rotulo, dica, checked, onChange, disabled }) {
   );
 }
 
-/** Horário de almoço: modo, dias, lembrete e retorno. */
-export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }) {
+/** Uma linha que traduz a configuração: "Seg a Sex, 12:00–13:00 · começa sozinho · avisa o cliente". */
+export function ResumoAlmoco({ form, permiteAutomatico = true }) {
+  const horario = resumoHorarios(form.horarios);
+  const sozinho = form.modo === "automatico" && permiteAutomatico && form.automacao_ativa;
+  const itens = [
+    horario || "Nenhum horário definido",
+    ...(horario ? [sozinho ? "começa sozinho" : "você inicia"] : []),
+    form.mensagens.almoco.ativa && form.automacao_ativa ? "avisa o cliente" : "não avisa o cliente",
+    form.retorno_automatico ? "volta sozinho" : "volta quando você clicar",
+  ];
+  return (
+    <p className="dsp-resumo" aria-live="polite">
+      {itens.map((t, i) => <span key={i}>{t}</span>)}
+    </p>
+  );
+}
+
+/**
+ * Horário de almoço, na ordem em que a pessoa pensa: 1) quando · 2) como começa · 3) o que
+ * acontece durante. `gestor` mostra também as permissões, que não são do atendente.
+ */
+export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false, gestor = false, permiteAutomatico = true }) {
   const idBase = useId();
   const travado = !pode.horarios;
   const erro = erroHorarios(form.horarios);
@@ -41,39 +62,19 @@ export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }
 
   return (
     <div className="dsp-form">
-      {somenteDias ? null : (
-      <fieldset className="dsp-grupo" disabled={travado}>
-        <legend className="dsp-legenda">Modo de ativação</legend>
-        <div className="dsp-modos" role="radiogroup" aria-label="Modo de ativação">
-          {[
-            { id: "manual", nome: "Manual", texto: "Você inicia o almoço quando quiser. Nada começa sozinho." },
-            { id: "automatico", nome: "Automático", texto: "Começa no horário programado, mesmo com o navegador fechado." },
-          ].map((m) => {
-            const bloqueado = travado || (m.id === "automatico" && !pode.automatico && !automatico);
-            return (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={form.modo === m.id}
-                className={`dsp-modo${form.modo === m.id ? " is-ativo" : ""}`}
-                disabled={bloqueado}
-                onClick={() => set({ modo: m.id })}
-              >
-                <span className="dsp-radio" aria-hidden="true" />
-                <span>
-                  <strong>{m.nome}</strong>
-                  <small>{bloqueado && !travado ? "Desativado pelas regras da empresa." : m.texto}</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
-      )}
+      {somenteDias ? null : <ResumoAlmoco form={form} permiteAutomatico={permiteAutomatico} />}
 
       <fieldset className="dsp-grupo" disabled={travado}>
-        {somenteDias ? null : <legend className="dsp-legenda">Dias e horários</legend>}
+        {somenteDias ? null : (
+          <div className="dsp-legenda-linha">
+            <legend className="dsp-legenda">1. Quando é o almoço</legend>
+            {ativos.length === 0 && !travado ? (
+              <button type="button" className="dsp-link" onClick={() => set({ horarios: form.horarios.map((h) => (h.dia_semana >= 1 && h.dia_semana <= 5 ? { ...h, ativo: true, inicio: "12:00", fim: "13:00" } : h)) })}>
+                Preencher seg a sex, 12:00–13:00
+              </button>
+            ) : null}
+          </div>
+        )}
         <ul className="dsp-dias">
           {DIAS.map((d) => {
             const h = form.horarios.find((x) => x.dia_semana === d.id);
@@ -117,7 +118,7 @@ export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }
                       onClick={() => set({ horarios: replicarDiasUteis(form.horarios, d.id) })}
                     >
                       <IconCopy size={14} stroke={1.8} aria-hidden="true" />
-                      <span>Dias úteis</span>
+                      <span>Repetir seg–sex</span>
                     </button>
                   </>
                 ) : (
@@ -138,38 +139,69 @@ export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }
       </fieldset>
 
       {somenteDias ? null : (
+      <fieldset className="dsp-grupo" disabled={travado}>
+        <legend className="dsp-legenda">2. Como o almoço começa</legend>
+        <div className="dsp-modos" role="radiogroup" aria-label="Modo de ativação">
+          {[
+            { id: "manual", nome: "Manual", texto: "O almoço só começa quando alguém clicar em iniciar." },
+            { id: "automatico", nome: "Automático", texto: "Começa no horário programado, mesmo com o navegador fechado." },
+          ].map((m) => {
+            const bloqueado = travado || (m.id === "automatico" && !pode.automatico && !automatico);
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={form.modo === m.id}
+                className={`dsp-modo${form.modo === m.id ? " is-ativo" : ""}`}
+                disabled={bloqueado}
+                onClick={() => set({ modo: m.id })}
+              >
+                <span className="dsp-radio" aria-hidden="true" />
+                <span>
+                  <strong>{m.nome}</strong>
+                  <small>{bloqueado && !travado ? "Desativado pelas regras da empresa." : m.texto}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {automatico && !permiteAutomatico ? (
+          <p className="dsp-ajuda dsp-ajuda--alerta">A empresa desligou o início automático: por enquanto o almoço não começa sozinho.</p>
+        ) : null}
+        {automatico && !form.automacao_ativa ? (
+          <p className="dsp-ajuda dsp-ajuda--alerta">As automações deste atendente estão pausadas: o almoço não começa sozinho.</p>
+        ) : null}
+      </fieldset>
+      )}
+
+      {somenteDias ? null : (
       <fieldset className="dsp-grupo">
-        <legend className="dsp-legenda">Durante o almoço</legend>
+        <legend className="dsp-legenda">3. O que acontece</legend>
         <LinhaSwitch
-          rotulo="Enviar resposta automática"
-          dica="Independe do modo: você pode estar em almoço sem avisar os clientes."
+          rotulo="Avisar o cliente automaticamente"
+          dica="Quem escrever durante o almoço recebe uma mensagem, uma única vez. O texto está na aba Mensagens."
           checked={form.mensagens.almoco.ativa}
           disabled={!pode.resposta}
           onChange={(v) => set({ mensagens: { ...form.mensagens, almoco: { ...form.mensagens.almoco, ativa: v } } })}
         />
         <LinhaSwitch
-          rotulo="Retornar automaticamente ao atendimento"
-          dica="No horário previsto, o status volta para Disponível."
+          rotulo="Voltar sozinho no horário previsto"
+          dica="Vale para todas as ausências. Desligado: o status só muda quando alguém clicar em retornar."
           checked={form.retorno_automatico}
           disabled={travado}
           onChange={(v) => set({ retorno_automatico: v })}
         />
         <LinhaSwitch
-          rotulo="Permitir prorrogar o horário de retorno"
-          checked={form.permite_prorrogar}
-          disabled={travado}
-          onChange={(v) => set({ permite_prorrogar: v })}
-        />
-        <LinhaSwitch
-          rotulo="Lembrar antes do início"
-          dica="Um aviso discreto na tela, com opção de iniciar agora ou adiar."
+          rotulo="Lembrar antes de começar"
+          dica="Um aviso discreto na tela, com a opção de iniciar agora ou adiar."
           checked={form.lembrete_ativo}
           disabled={travado}
           onChange={(v) => set({ lembrete_ativo: v })}
         />
         {form.lembrete_ativo ? (
           <div className="dsp-linha dsp-linha--sub">
-            <label htmlFor={`${idBase}-antec`} className="dsp-linha-rotulo">Antecedência do lembrete</label>
+            <label htmlFor={`${idBase}-antec`} className="dsp-linha-rotulo">Avisar quanto antes</label>
             <select
               id={`${idBase}-antec`}
               className="dsp-input dsp-input--curto"
@@ -183,6 +215,14 @@ export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }
             </select>
           </div>
         ) : null}
+        {gestor ? (
+          <LinhaSwitch
+            rotulo="Pode prorrogar as próprias ausências"
+            dica="Desligado: só o horário combinado vale."
+            checked={form.permite_prorrogar}
+            onChange={(v) => set({ permite_prorrogar: v })}
+          />
+        ) : null}
       </fieldset>
       )}
     </div>
@@ -190,9 +230,12 @@ export function FormHorarios({ form, set, pode, fusoLabel, somenteDias = false }
 }
 
 /** Mensagens por tipo de ausência, com variáveis e prévia de WhatsApp em tempo real. */
-export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmoco }) {
+/**
+ * `modelo` = mensagens padrão da empresa (só o texto: ligar/desligar é de cada atendente).
+ */
+export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmoco, tipoInicial = "almoco", modelo = false, gestor = false }) {
   const idBase = useId();
-  const [tipo, setTipo] = useState("almoco");
+  const [tipo, setTipo] = useState(tipoInicial);
   const areaRef = useRef(null);
   const cursorRef = useRef(null);
   const msg = form.mensagens[tipo];
@@ -204,7 +247,9 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
 
   const editar = (patch) => set({ mensagens: { ...form.mensagens, [tipo]: { ...msg, ...patch } } });
   const texto = msg.texto || "";
-  const efetivo = (travadoTexto ? padrao : texto.trim()) || padrao;
+  // Empresa só com texto padrão: o texto próprio fica guardado, mas não é enviado.
+  const soPadrao = !modelo && dados.permite_mensagens_proprias === false;
+  const efetivo = (soPadrao ? "" : texto.trim()) || padrao;
   const desconhecidas = variaveisDesconhecidas(texto, variaveis);
 
   const previa = useMemo(() => {
@@ -246,8 +291,33 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
     el.setSelectionRange(pos, pos);
   });
 
+  const ligadas = TIPOS.filter((t) => form.mensagens[t.id].ativa).length;
+  const todas = (ativa) => set({ mensagens: Object.fromEntries(TIPOS.map((t) => [t.id, { ...form.mensagens[t.id], ativa }])) });
+
   return (
     <div className="dsp-mensagens">
+      {modelo ? null : (
+        <div className="dsp-msg-topo">
+          <p className="dsp-ajuda" style={{ margin: 0 }}>
+            {ligadas === 0
+              ? "Nenhuma ausência avisa o cliente. Escolha um tipo e ligue o aviso."
+              : ligadas === TIPOS.length
+                ? "Todas as ausências avisam o cliente."
+                : `${ligadas} de ${TIPOS.length} tipos de ausência avisam o cliente.`}
+          </p>
+          {pode.resposta ? (
+            <button type="button" className="dsp-link" onClick={() => todas(ligadas !== TIPOS.length)}>
+              {ligadas === TIPOS.length ? "Desligar em todas" : "Ligar em todas"}
+            </button>
+          ) : null}
+        </div>
+      )}
+      {!modelo && !form.automacao_ativa ? (
+        <p className="dsp-aviso-trava"><IconInfoCircle size={16} stroke={1.8} aria-hidden="true" /> As automações estão pausadas pelo gestor: nenhum aviso é enviado até ele religar.</p>
+      ) : null}
+      {soPadrao && !travadoTexto ? (
+        <p className="dsp-aviso-trava"><IconInfoCircle size={16} stroke={1.8} aria-hidden="true" /> A empresa usa só as mensagens padrão: o texto individual fica guardado, mas não é enviado.</p>
+      ) : null}
       <div className="dsp-msg-tipos" role="radiogroup" aria-label="Tipo de ausência">
         {TIPOS.map((t) => (
           <button
@@ -260,24 +330,28 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
           >
             <StatusIcone tipo={t.id} size={16} />
             <span>{t.curto}</span>
-            {form.mensagens[t.id].ativa ? <span className="dsp-msg-on" title="Resposta automática ligada" aria-label="ligada" /> : null}
+            {modelo
+              ? (form.mensagens[t.id].texto || "").trim() ? <small className="dsp-msg-estado">editada</small> : null
+              : <small className={`dsp-msg-estado${form.mensagens[t.id].ativa ? " is-on" : ""}`}>{form.mensagens[t.id].ativa ? "ligado" : "desligado"}</small>}
           </button>
         ))}
       </div>
 
       <div className="dsp-msg-grade">
         <div className="dsp-msg-editor">
+          {modelo ? null : (
           <LinhaSwitch
-            rotulo={`Responder automaticamente em "${TIPOS.find((t) => t.id === tipo).rotulo}"`}
-            dica="Uma única resposta por conversa em cada ausência, só quando o cliente escrever."
+            rotulo={`Avisar o cliente em "${TIPOS.find((t) => t.id === tipo).rotulo}"`}
+            dica="Uma única mensagem por conversa em cada ausência, só quando o cliente escrever."
             checked={msg.ativa}
             disabled={!pode.resposta}
             onChange={(v) => editar({ ativa: v })}
           />
+          )}
 
           <div className="dsp-campo">
             <div className="dsp-campo-topo">
-              <label htmlFor={`${idBase}-texto`}>{texto.trim() && !travadoTexto ? "Sua mensagem" : "Mensagem padrão"}</label>
+              <label htmlFor={`${idBase}-texto`}>{modelo ? (texto.trim() ? "Texto da empresa" : "Texto padrão do sistema") : texto.trim() && !travadoTexto ? (gestor ? "Mensagem do atendente" : "Sua mensagem") : "Mensagem padrão"}</label>
               {texto.trim() && !travadoTexto ? (
                 <button type="button" className="dsp-link" onClick={() => editar({ texto: "" })}>
                   <IconArrowBackUp size={14} stroke={1.8} aria-hidden="true" />
@@ -291,7 +365,7 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
               className="dsp-input dsp-textarea"
               rows={6}
               maxLength={max}
-              value={travadoTexto ? padrao : texto}
+              value={travadoTexto ? efetivo : texto}
               placeholder={padrao}
               readOnly={travadoTexto}
               aria-describedby={`${idBase}-conta`}
@@ -308,18 +382,19 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
             />
             <div className="dsp-campo-base" id={`${idBase}-conta`}>
               {travadoTexto ? (
-                <span>A personalização de mensagens está desativada.</span>
+                <span>{soPadrao ? "O texto é definido pela empresa." : "Você não pode alterar este texto."}</span>
               ) : desconhecidas.length ? (
                 <span className="dsp-erro" role="alert">Variável não reconhecida: {desconhecidas.join(", ")}</span>
               ) : (
-                <span>{texto.trim() ? "Mensagem personalizada" : "Usando o texto padrão"}</span>
+                <span>{texto.trim() ? (modelo ? "Usado por quem não escreveu um texto próprio" : "Mensagem personalizada") : "Clique no texto para editar"}</span>
               )}
-              <span className="dsp-contador">{(texto || efetivo).length}/{max}</span>
+              <span className="dsp-contador">{(travadoTexto ? efetivo : texto || efetivo).length}/{max}</span>
             </div>
           </div>
 
           {!travadoTexto ? (
             <div className="dsp-variaveis" role="group" aria-label="Inserir variável">
+              <span className="dsp-variaveis-rotulo">Inserir no texto:</span>
               {variaveis.map((v) => (
                 <button key={v} type="button" className="dsp-variavel" onMouseDown={(e) => e.preventDefault()} onClick={() => inserir(v)} title={`Inserir {${v}}`}>
                   {VARIAVEL_ROTULO[v] || v}
@@ -328,17 +403,19 @@ export function FormMensagens({ form, set, pode, dados, empresaNome, retornoAlmo
             </div>
           ) : null}
 
+          {modelo ? null : (
           <LinhaSwitch
-            rotulo="Permitir revelar o motivo da ausência"
-            dica="Só com isto ligado a variável “Motivo da ausência” mostra o motivo real ao cliente."
+            rotulo="Mostrar o motivo real ao cliente"
+            dica="Vale para o campo “Motivo da ausência”. Desligado: o cliente lê “uma ausência temporária”."
             checked={form.expor_motivo}
             disabled={!pode.resposta}
             onChange={(v) => set({ expor_motivo: v })}
           />
+          )}
         </div>
 
         <div className="dsp-previa">
-          <span className="dsp-previa-titulo">Prévia no WhatsApp</span>
+          <span className="dsp-previa-titulo">O cliente vê assim</span>
           <div className="dsp-previa-tela">
             <div className="dsp-bolha dsp-bolha--cliente">Oi, tudo bem? Conseguiu ver meu pedido?<time>12:04</time></div>
             <div className="dsp-bolha dsp-bolha--nossa" aria-live="polite">{previa}<time>12:04</time></div>

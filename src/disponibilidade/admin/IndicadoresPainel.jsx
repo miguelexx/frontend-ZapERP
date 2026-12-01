@@ -42,13 +42,13 @@ export default function IndicadoresPainel({ equipe }) {
         <>
           <div className="dspa-cards dspa-cards--indicadores">
             {[
-              ["Tempo total de disponibilidade", r.tempo_disponivel_min == null ? "—" : formatarMinutos(r.tempo_disponivel_min), "No horário comercial da empresa"],
-              ["Tempo total de ausência", formatarMinutos(r.tempo_ausencia_min), "Soma da equipe"],
-              ["Tempo médio de almoço", r.tempo_medio_almoco_min == null ? "—" : formatarMinutos(r.tempo_medio_almoco_min), "Almoços encerrados"],
-              ["Clientes que aguardaram", r.clientes_aguardaram, "Escreveram durante ausências"],
-              ["Respostas automáticas", r.respostas_automaticas, "Não contam como resposta humana"],
-              ["Tempo médio de retorno", r.tempo_medio_retorno_min == null ? "—" : formatarMinutos(r.tempo_medio_retorno_min), "Do fim da ausência à resposta"],
-              ["Espera média do cliente", d.sla.espera_media_real_min == null ? "—" : formatarMinutos(d.sla.espera_media_real_min), "Tempo real, sem descontos"],
+              ["Tempo disponível", r.tempo_disponivel_min == null ? "—" : formatarMinutos(r.tempo_disponivel_min), "Soma da equipe, dentro do horário comercial"],
+              ["Tempo em ausência", formatarMinutos(r.tempo_ausencia_min), "Soma de almoços, pausas e demais ausências"],
+              ["Almoço dura em média", r.tempo_medio_almoco_min == null ? "—" : formatarMinutos(r.tempo_medio_almoco_min), r.tempo_medio_almoco_min == null ? "Nenhum almoço concluído no período" : "Almoços concluídos no período"],
+              ["Clientes que aguardaram", r.clientes_aguardaram, "Escreveram enquanto o atendente estava fora"],
+              ["Avisos enviados", r.respostas_automaticas, "Mensagens automáticas. Não contam como atendimento"],
+              ["Para responder após voltar", r.tempo_medio_retorno_min == null ? "—" : formatarMinutos(r.tempo_medio_retorno_min), r.tempo_medio_retorno_min == null ? "Nenhuma resposta no período" : "Média, da volta até a primeira resposta"],
+              ["Cliente esperou em média", d.sla.espera_media_real_min == null ? "—" : formatarMinutos(d.sla.espera_media_real_min), d.sla.espera_media_real_min == null ? "Nenhuma espera concluída no período" : "Tempo real, sem descontos"],
               ...(ajuste ? [["Espera média ajustada", d.sla.espera_media_ajustada_min == null ? "—" : formatarMinutos(d.sla.espera_media_ajustada_min), "Descontando as ausências autorizadas"]] : []),
             ].map(([rotulo, valor, dica]) => (
               <div key={rotulo} className="dspa-card dsp-cor--cinza">
@@ -62,6 +62,7 @@ export default function IndicadoresPainel({ equipe }) {
           {d.departamentos.length ? (
             <section className="dspa-bloco">
               <h3>Disponibilidade por departamento</h3>
+              <p className="dspa-bloco-dica">Quanto do horário comercial a equipe de cada departamento esteve disponível.</p>
               <ul className="dspa-barras">
                 {d.departamentos.map((x) => (
                   <li key={x.id}>
@@ -85,7 +86,7 @@ export default function IndicadoresPainel({ equipe }) {
                 <table className="dspa-tabela">
                   <thead>
                     <tr>
-                      {["Atendente", "Disponível", "Em ausência", "Ausências", "Clientes", "Respostas", "Retorno médio", "Espera real", ...(ajuste ? ["Espera ajustada"] : [])].map((h) => <th key={h} scope="col">{h}</th>)}
+                      {["Atendente", "Disponível", "Em ausência", "Ausências", "Clientes", "Avisos", "Responde após voltar", "Cliente espera", ...(ajuste ? ["Espera ajustada"] : [])].map((h) => <th key={h} scope="col">{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
@@ -96,9 +97,9 @@ export default function IndicadoresPainel({ equipe }) {
                         <td data-rotulo="Em ausência" className="dspa-num">{formatarMinutos(a.ausencia_min)}</td>
                         <td data-rotulo="Ausências" className="dspa-num">{a.sessoes}</td>
                         <td data-rotulo="Clientes" className="dspa-num">{a.clientes}</td>
-                        <td data-rotulo="Respostas" className="dspa-num">{a.respostas}</td>
-                        <td data-rotulo="Retorno médio" className="dspa-num">{formatarMinutos(a.retorno_medio_min)}</td>
-                        <td data-rotulo="Espera real" className="dspa-num">{formatarMinutos(a.espera_media_real_min)}</td>
+                        <td data-rotulo="Avisos" className="dspa-num">{a.respostas}</td>
+                        <td data-rotulo="Responde após voltar" className="dspa-num">{formatarMinutos(a.retorno_medio_min)}</td>
+                        <td data-rotulo="Cliente espera" className="dspa-num">{formatarMinutos(a.espera_media_real_min)}</td>
                         {ajuste ? <td data-rotulo="Espera ajustada" className="dspa-num">{formatarMinutos(a.espera_media_ajustada_min)}</td> : null}
                       </tr>
                     ))}

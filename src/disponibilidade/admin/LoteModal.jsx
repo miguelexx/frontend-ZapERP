@@ -11,19 +11,20 @@ const PODE = { horarios: true, automatico: true, mensagens: true, resposta: true
 
 /** Um ajuste por vez é escolhido com a caixa de marcação: o que não está marcado não é tocado. */
 const OPCOES = [
-  { id: "horarios", rotulo: "Horário de almoço e dias da semana" },
-  { id: "modo", rotulo: "Modo de ativação" },
-  { id: "automacao_ativa", rotulo: "Ativar ou desativar automações" },
-  { id: "resposta", rotulo: "Resposta automática" },
-  { id: "retorno_automatico", rotulo: "Retorno automático" },
-  { id: "bloqueado_gestor", rotulo: "Quem pode alterar a configuração" },
+  { id: "horarios", rotulo: "Horário de almoço", dica: "Dias da semana, início e término. Substitui o horário atual." },
+  { id: "modo", rotulo: "Como o almoço começa", dica: "Sozinho, no horário, ou só quando alguém iniciar." },
+  { id: "resposta", rotulo: "Aviso ao cliente", dica: "Mensagem automática para quem escrever durante a ausência." },
+  { id: "retorno_automatico", rotulo: "Volta ao atendimento", dica: "Sozinho no horário previsto ou só quando clicar em retornar." },
+  { id: "automacao_ativa", rotulo: "Pausar ou religar as automações", dica: "Pausado: nada começa sozinho e nenhum aviso é enviado." },
+  { id: "bloqueado_gestor", rotulo: "Quem pode alterar", dica: "Se o próprio atendente muda horários e mensagens." },
 ];
 
 /** Aplicar a vários: 1) escolher, 2) conferir a prévia de quem muda, 3) confirmar. */
-export default function LoteModal({ ids, onClose, onAplicado }) {
+export default function LoteModal({ ids, inicial = null, onClose, onAplicado }) {
   const showToast = useNotificationStore((s) => s.showToast);
-  const [marcadas, setMarcadas] = useState({});
-  const [v, setV] = useState({ modo: "automatico", automacao_ativa: true, resposta_tipo: "almoco", resposta_ativa: true, texto: "", aplicarTexto: false, retorno_automatico: true, bloqueado_gestor: true });
+  const [marcadas, setMarcadas] = useState(() => Object.fromEntries((inicial || []).map((k) => [k, true])));
+  const [mexeu, setMexeu] = useState(false);
+  const [v, setV] = useState({ modo: "automatico", automacao_ativa: true, resposta_tipo: inicial ? "todos" : "almoco", resposta_ativa: true, texto: "", aplicarTexto: false, retorno_automatico: true, bloqueado_gestor: true });
   const [formH, setFormH] = useState(() => ({
     ...formDaConfig(null),
     horarios: DIAS.map((d) => ({ dia_semana: d.id, ativo: d.id >= 1 && d.id <= 5, inicio: "12:00", fim: "13:00" })),
@@ -41,16 +42,19 @@ export default function LoteModal({ ids, onClose, onAplicado }) {
     if (marcadas.retorno_automatico) a.retorno_automatico = v.retorno_automatico;
     if (marcadas.bloqueado_gestor) a.bloqueado_gestor = v.bloqueado_gestor;
     if (marcadas.resposta) {
-      const m = { ativa: v.resposta_ativa };
-      if (v.aplicarTexto && v.texto.trim()) m.texto = v.texto.trim();
-      a.mensagens = { [v.resposta_tipo]: m };
+      if (v.resposta_tipo === "todos") a.mensagens = Object.fromEntries(TIPOS.map((t) => [t.id, { ativa: v.resposta_ativa }]));
+      else {
+        const m = { ativa: v.resposta_ativa };
+        if (v.aplicarTexto && v.texto.trim()) m.texto = v.texto.trim();
+        a.mensagens = { [v.resposta_tipo]: m };
+      }
     }
     return a;
   };
   const algo = Object.values(marcadas).some(Boolean);
   const erro = marcadas.horarios ? erroHorarios(formH.horarios) : "";
 
-  const fechar = () => (algo ? setDescartar(true) : onClose());
+  const fechar = () => (algo && (mexeu || !inicial) ? setDescartar(true) : onClose());
 
   const enviar = async (confirmar) => {
     if (ocupado) return;
@@ -85,17 +89,20 @@ export default function LoteModal({ ids, onClose, onAplicado }) {
         <div className="dspa-lote-controle">
           <div className="dspa-lote-dupla">
             <select className="dsp-input" aria-label="Tipo de ausência" value={v.resposta_tipo} onChange={(e) => setV({ ...v, resposta_tipo: e.target.value })}>
+              <option value="todos">Todos os tipos de ausência</option>
               {TIPOS.map((t) => <option key={t.id} value={t.id}>{t.rotulo}</option>)}
             </select>
-            <select className="dsp-input" aria-label="Resposta automática" value={v.resposta_ativa ? "1" : "0"} onChange={(e) => setV({ ...v, resposta_ativa: e.target.value === "1" })}>
-              <option value="1">Ativar resposta</option>
-              <option value="0">Desativar resposta</option>
+            <select className="dsp-input" aria-label="Aviso ao cliente" value={v.resposta_ativa ? "1" : "0"} onChange={(e) => setV({ ...v, resposta_ativa: e.target.value === "1" })}>
+              <option value="1">Avisar o cliente</option>
+              <option value="0">Não avisar</option>
             </select>
           </div>
+          {v.resposta_tipo === "todos" ? <p className="dsp-ajuda" style={{ margin: 0 }}>Cada tipo usa o texto do atendente ou, se ele não escreveu um, o padrão da empresa.</p> : (
           <label className="dspa-check">
             <input type="checkbox" checked={v.aplicarTexto} onChange={(e) => setV({ ...v, aplicarTexto: e.target.checked })} /> Definir também o texto da mensagem
           </label>
-          {v.aplicarTexto ? (
+          )}
+          {v.aplicarTexto && v.resposta_tipo !== "todos" ? (
             <>
               <textarea className="dsp-input dsp-textarea" rows={4} maxLength={1000} aria-label="Texto da mensagem" placeholder="Olá, {nome_cliente}! Volto às {hora_retorno}." value={v.texto} onChange={(e) => setV({ ...v, texto: e.target.value })} />
               <label className="dspa-check">
@@ -107,9 +114,9 @@ export default function LoteModal({ ids, onClose, onAplicado }) {
       );
     }
     const pares = {
-      modo: [["automatico", "Automático"], ["manual", "Manual"]],
-      automacao_ativa: [["1", "Ativar automações"], ["0", "Desativar automações"]],
-      retorno_automatico: [["1", "Retornar automaticamente"], ["0", "Retorno manual"]],
+      modo: [["automatico", "Automático: começa no horário"], ["manual", "Manual: alguém inicia"]],
+      automacao_ativa: [["1", "Automações ligadas"], ["0", "Automações pausadas"]],
+      retorno_automatico: [["1", "Volta sozinho no horário"], ["0", "Volta quando clicar"]],
       bloqueado_gestor: [["1", "Somente o gestor"], ["0", "Gestor e atendente"]],
     }[id];
     const valor = id === "modo" ? v.modo : v[id] ? "1" : "0";
@@ -169,11 +176,12 @@ export default function LoteModal({ ids, onClose, onAplicado }) {
           {preservadas.length ? <p className="dsp-ajuda">Mensagens personalizadas não serão substituídas. Para substituí-las, volte e marque a opção correspondente.</p> : null}
         </>
       ) : (
-        <div className="dspa-lote">
+        <div className="dspa-lote" onChange={() => setMexeu(true)} onClick={(e) => { if (e.target.closest?.("button")) setMexeu(true); }}>
           {OPCOES.map((o) => (
             <div key={o.id} className={`dspa-lote-item${marcadas[o.id] ? " is-marcado" : ""}`}>
               <label className="dspa-check dspa-check--forte">
-                <input type="checkbox" checked={!!marcadas[o.id]} onChange={(e) => setMarcadas((m) => ({ ...m, [o.id]: e.target.checked }))} /> {o.rotulo}
+                <input type="checkbox" checked={!!marcadas[o.id]} onChange={(e) => setMarcadas((m) => ({ ...m, [o.id]: e.target.checked }))} />
+                <span className="dspa-lote-rotulo">{o.rotulo}<small>{o.dica}</small></span>
               </label>
               {marcadas[o.id] ? controle(o.id) : null}
             </div>

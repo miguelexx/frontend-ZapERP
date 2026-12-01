@@ -77,7 +77,8 @@ export default function IaShell() {
         ))}
       </nav>
 
-      <div className="ia-content">
+      {/* A Disponibilidade rola com a página: rolagem dentro de rolagem cortava a barra de salvar. */}
+      <div className={`ia-content${activeTab === "disponibilidade" ? " ia-content--disp" : ""}`}>
         <Suspense fallback={<SectionLoading />}>
           {activeTab === "chatbot" ? <TriagemSection companyKey={companyKey} /> : null}
           {activeTab === "respostas" ? <RespostasSection companyKey={companyKey} /> : null}

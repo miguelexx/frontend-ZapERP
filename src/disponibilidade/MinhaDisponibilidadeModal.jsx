@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { IconClock, IconLock, IconPlus } from "@tabler/icons-react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { IconClock, IconInfoCircle, IconLock } from "@tabler/icons-react";
 import ConfirmDialog from "../components/feedback/ConfirmDialog";
 import { useNotificationStore } from "../notifications/notificationStore";
 import { friendlyApiError } from "../utils/friendlyApiError";
@@ -13,28 +13,27 @@ import {
 } from "../api/disponibilidadeService";
 import Dialogo, { Abas } from "./Dialogo";
 import { FormHorarios, FormMensagens } from "./FormAtendente";
+import { PainelIniciar, PainelProrrogar } from "./PainelAusencia";
 import { StatusIcone, StatusSelo } from "./StatusIcone";
 import { useDisponibilidadeStore } from "./disponibilidadeStore";
 import { useFormAtendente } from "./useFormAtendente";
 import {
-  CORES,
-  DURACOES,
-  PRORROGACOES,
   TIPOS,
-  almocoServeDeRetorno,
+  avisoDaAusencia,
   contagemRegressiva,
   erroHorarios,
+  formDaConfig,
   formatarHora,
   formatarMinutos,
+  formatarQuando,
   formatarRetorno,
-  horaParaIso,
   statusDe,
   variaveisDesconhecidas,
 } from "./disponibilidadeUtils";
 
 const ABAS = [
-  { id: "status", rotulo: "Disponibilidade" },
-  { id: "almoco", rotulo: "Meu horário de almoço" },
+  { id: "status", rotulo: "Agora" },
+  { id: "almoco", rotulo: "Horário de almoço" },
   { id: "mensagens", rotulo: "Mensagens" },
 ];
 
@@ -65,7 +64,7 @@ function Esqueleto() {
 }
 
 /** Card do topo: status, pessoa, retorno e contagem. */
-function CardStatus({ dados, agora, tz }) {
+function CardStatus({ dados, agora, tz, permiteAutomatico, children }) {
   const sessao = dados.sessao;
   const st = statusDe(sessao);
   const conta = sessao?.retorno_previsto ? contagemRegressiva(sessao.retorno_previsto, agora) : null;
@@ -91,159 +90,14 @@ function CardStatus({ dados, agora, tz }) {
         ) : dados.proximo_almoco ? (
           <>
             <span className="dsp-card-sub">Próximo almoço</span>
-            <span className="dsp-contagem dsp-contagem--menor">{formatarRetorno(dados.proximo_almoco.inicio, tz, agora)}</span>
-            <span className="dsp-card-sub">{dados.config.modo === "automatico" ? "Início automático" : "Início manual"}</span>
+            <span className="dsp-contagem dsp-contagem--menor">{formatarQuando(dados.proximo_almoco.inicio, tz, agora)}</span>
+            <span className="dsp-card-sub">{dados.proximo_almoco.adiado ? "Adiado · " : ""}{dados.config.modo === "automatico" && permiteAutomatico ? "Começa sozinho" : "Você inicia"}</span>
           </>
         ) : (
           <span className="dsp-card-sub">Nenhum almoço programado</span>
         )}
       </div>
-    </section>
-  );
-}
-
-/** Hora que já passou hoje vale para amanhã: dizer antes de confirmar. */
-function DicaHora({ iso, tz, agora }) {
-  if (!iso) return null;
-  const texto = formatarRetorno(iso, tz, agora);
-  return texto.length > 5 ? <span className="dsp-ajuda" style={{ margin: 0 }}>Amanhã, {texto}</span> : null;
-}
-
-/** Escolha de duração/retorno ao iniciar uma ausência. */
-function PainelIniciar({ tipo, dados, agora, sugestao, ocupado, onConfirmar, onCancelar, trocando, tz }) {
-  const idBase = useId();
-  // Nome e cor são DESTA ausência (não são edição das configurações); viram a próxima sugestão.
-  const [rotulo, setRotulo] = useState(sugestao.rotulo);
-  const [cor, setCor] = useState(sugestao.cor);
-  const almocoProgramado = tipo === "almoco" && almocoServeDeRetorno(dados.proximo_almoco, agora);
-  const [modo, setModo] = useState(tipo === "almoco" ? (almocoProgramado ? "programado" : 60) : tipo === "pausa" ? 15 : 30);
-  const [hora, setHora] = useState("");
-  const t = TIPOS.find((x) => x.id === tipo);
-  const ref = useRef(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, [tipo]);
-
-  const confirmar = () => {
-    const body = { tipo };
-    if (typeof modo === "number") body.duracao_min = modo;
-    if (modo === "hora") {
-      const iso = horaParaIso(hora, tz);
-      if (!iso) return;
-      body.retorno_previsto = iso;
-    }
-    if (tipo === "personalizada") {
-      body.rotulo = rotulo.trim() || undefined;
-      body.cor = cor;
-    }
-    onConfirmar(body);
-  };
-
-  return (
-    <section ref={ref} className={`dsp-iniciar dsp-cor--${tipo === "personalizada" ? cor : t.cor}`} aria-label={`Iniciar: ${t.rotulo}`}>
-      <h3><StatusIcone tipo={tipo} size={18} /> {t.rotulo}</h3>
-      {tipo === "personalizada" ? (
-        <div className="dsp-personalizada">
-          <div className="dsp-campo">
-            <label htmlFor={`${idBase}-rotulo`}>Nome da ausência</label>
-            <input
-              id={`${idBase}-rotulo`}
-              className="dsp-input"
-              maxLength={40}
-              placeholder="Ex.: Visita a cliente"
-              value={rotulo}
-              onChange={(e) => setRotulo(e.target.value)}
-            />
-          </div>
-          <div className="dsp-cores" role="radiogroup" aria-label="Cor">
-            {CORES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="radio"
-                aria-checked={cor === c.id}
-                aria-label={c.nome}
-                title={c.nome}
-                className={`dsp-cor-opcao dsp-cor--${c.id}${cor === c.id ? " is-ativa" : ""}`}
-                onClick={() => setCor(c.id)}
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-      <span className="dsp-legenda" id={`${idBase}-ret`}>Quando você volta?</span>
-      <div className="dsp-chips" role="radiogroup" aria-labelledby={`${idBase}-ret`}>
-        {almocoProgramado ? (
-          <button type="button" role="radio" aria-checked={modo === "programado"} className={`dsp-chip${modo === "programado" ? " is-ativo" : ""}`} onClick={() => setModo("programado")}>
-            Horário programado ({formatarHora(dados.proximo_almoco.inicio, tz)}–{formatarHora(dados.proximo_almoco.fim, tz)})
-          </button>
-        ) : null}
-        {DURACOES.map((n) => (
-          <button key={n} type="button" role="radio" aria-checked={modo === n} className={`dsp-chip${modo === n ? " is-ativo" : ""}`} onClick={() => setModo(n)}>
-            {formatarMinutos(n)}
-          </button>
-        ))}
-        <button type="button" role="radio" aria-checked={modo === "hora"} className={`dsp-chip${modo === "hora" ? " is-ativo" : ""}`} onClick={() => setModo("hora")}>
-          Escolher horário
-        </button>
-        {/* Almoço programado sempre tem retorno; sem previsão faz sentido nos demais. */}
-        <button type="button" role="radio" aria-checked={modo === "sem"} className={`dsp-chip${modo === "sem" ? " is-ativo" : ""}`} onClick={() => setModo("sem")} hidden={!!almocoProgramado}>
-          Sem previsão
-        </button>
-      </div>
-      {modo === "hora" ? (
-        <div className="dsp-campo dsp-campo--linha">
-          <label htmlFor={`${idBase}-hora`}>Horário de retorno</label>
-          <input id={`${idBase}-hora`} type="time" className="dsp-input dsp-input--hora" value={hora} onChange={(e) => setHora(e.target.value)} />
-          <DicaHora iso={horaParaIso(hora, tz)} tz={tz} agora={agora} />
-        </div>
-      ) : null}
-      {trocando ? <p className="dsp-ajuda">Sua ausência atual será encerrada e substituída por esta.</p> : null}
-      <div className="dsp-acoes">
-        <button type="button" className="dsp-btn dsp-btn--fantasma" onClick={onCancelar} disabled={ocupado}>Voltar</button>
-        <button type="button" className="dsp-btn dsp-btn--primario" onClick={confirmar} disabled={ocupado || (modo === "hora" && !horaParaIso(hora, tz))}>
-          {ocupado ? "Iniciando…" : trocando ? "Trocar status" : tipo === "almoco" ? "Iniciar almoço agora" : tipo === "pausa" ? "Iniciar pausa" : "Iniciar ausência"}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** Prorrogar / mudar o horário de retorno da ausência em andamento. */
-function PainelProrrogar({ ocupado, onProrrogar, onHorario, onCancelar, pode, tz, agora }) {
-  const idBase = useId();
-  const [min, setMin] = useState("");
-  const [hora, setHora] = useState("");
-  const n = Number(min);
-  const valido = Number.isInteger(n) && n >= 1 && n <= 480;
-  return (
-    <section className="dsp-iniciar" aria-label="Prorrogar ausência">
-      <h3><IconPlus size={18} stroke={1.8} aria-hidden="true" /> Prorrogar ausência</h3>
-      {pode.prorrogar ? (
-        <>
-          <div className="dsp-chips">
-            {PRORROGACOES.map((p) => (
-              <button key={p} type="button" className="dsp-chip" disabled={ocupado} onClick={() => onProrrogar(p)}>+{p} min</button>
-            ))}
-          </div>
-          <div className="dsp-campo dsp-campo--linha">
-            <label htmlFor={`${idBase}-min`}>Tempo personalizado (min)</label>
-            <input id={`${idBase}-min`} type="number" inputMode="numeric" min={1} max={480} className="dsp-input dsp-input--curto" value={min} onChange={(e) => setMin(e.target.value)} />
-            <button type="button" className="dsp-btn" disabled={ocupado || !valido} onClick={() => onProrrogar(n)}>Prorrogar</button>
-          </div>
-        </>
-      ) : null}
-      {pode.retorno ? (
-        <div className="dsp-campo dsp-campo--linha">
-          <label htmlFor={`${idBase}-hora`}>Novo horário de retorno</label>
-          <input id={`${idBase}-hora`} type="time" className="dsp-input dsp-input--hora" value={hora} onChange={(e) => setHora(e.target.value)} />
-          <DicaHora iso={horaParaIso(hora, tz)} tz={tz} agora={agora} />
-          <button type="button" className="dsp-btn" disabled={ocupado || !horaParaIso(hora, tz)} onClick={() => onHorario(horaParaIso(hora, tz))}>Definir</button>
-        </div>
-      ) : null}
-      <div className="dsp-acoes">
-        <button type="button" className="dsp-btn dsp-btn--fantasma" onClick={onCancelar} disabled={ocupado}>Voltar</button>
-      </div>
+      {children}
     </section>
   );
 }
@@ -262,6 +116,7 @@ export default function MinhaDisponibilidadeModal({ onClose }) {
   const [ocupado, setOcupado] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [confirmarDescarte, setConfirmarDescarte] = useState(false);
+  const [tipoMensagem, setTipoMensagem] = useState("almoco");
 
   const carregar = useCallback(async () => {
     const aplicar = novaLeitura();
@@ -331,8 +186,19 @@ export default function MinhaDisponibilidadeModal({ onClose }) {
   const pronto = !!(dados?.ativo && form);
   // Sem formulário na tela (desligaram a funcionalidade) não há o que descartar: fecha direto.
   const fechar = () => (pronto && diff ? setConfirmarDescarte(true) : onClose());
+  const permiteAutomatico = pode.automatico !== false;
 
-  const rodape = pronto ? (
+  /** O aviso que REALMENTE sai: o que está salvo, não a edição em andamento. */
+  const salvo = useMemo(() => (dados?.config ? formDaConfig(dados) : null), [dados]);
+  const avisoDe = (tipo, retornoIso, rotulo) => avisoDaAusencia({ tipo, dados, form: salvo, retornoIso, rotulo });
+  const podeEditarAviso = pode.resposta || pode.mensagens;
+  const irParaMensagem = (tipo) => {
+    setTipoMensagem(tipo);
+    setAba("mensagens");
+  };
+
+  // Na aba Agora tudo é imediato: o rodapé de salvar só aparece se houver algo a salvar.
+  const rodape = pronto && (aba !== "status" || diff) ? (
     <>
       <span className={`dsp-rodape-info${erroForm ? " dsp-erro" : ""}`} aria-live="polite">
         {erroForm || (diff ? "Há alterações não salvas" : "")}
@@ -347,7 +213,7 @@ export default function MinhaDisponibilidadeModal({ onClose }) {
   return (
     <Dialogo
       titulo="Minha disponibilidade"
-      subtitulo="Gerencie seus horários, ausências e respostas automáticas."
+      subtitulo="Avise quando sair e o que o cliente recebe enquanto isso."
       icone={<IconClock size={20} stroke={1.7} aria-hidden="true" />}
       largura="lg"
       chave="minha-disponibilidade"
@@ -368,97 +234,91 @@ export default function MinhaDisponibilidadeModal({ onClose }) {
         </div>
       ) : (
         <>
-          <CardStatus dados={dados} agora={agora} tz={tz} />
+          <Abas abas={ABAS} ativa={aba} onTrocar={setAba} rotulo="Seções da disponibilidade" idBase={idBase} />
 
-          <div className="dsp-acoes dsp-acoes--rapidas">
-            {sessao ? (
-              <>
-                <button type="button" className="dsp-btn dsp-btn--primario" onClick={retornar} disabled={ocupado}>Retornar ao atendimento</button>
-                {pode.prorrogar || pode.retorno ? (
-                  <button type="button" className="dsp-btn" onClick={() => { setAba("status"); setPainel("prorrogar"); }} disabled={ocupado}>Prorrogar ausência</button>
-                ) : null}
-              </>
-            ) : pode.manual ? (
-              <>
-                <button type="button" className="dsp-btn" onClick={() => { setAba("status"); setPainel({ tipo: "almoco" }); }} disabled={ocupado}>Iniciar almoço agora</button>
-                <button type="button" className="dsp-btn" onClick={() => { setAba("status"); setPainel({ tipo: "pausa" }); }} disabled={ocupado}>Iniciar pausa</button>
-              </>
-            ) : null}
-          </div>
-
-          {pode.bloqueado_gestor ? (
+          {aba !== "status" && pode.bloqueado_gestor ? (
             <p className="dsp-aviso-trava">
-              <IconLock size={15} stroke={1.8} aria-hidden="true" /> Seus horários e mensagens são definidos pelo gestor.
+              <IconLock size={16} stroke={1.8} aria-hidden="true" /> Seus horários e mensagens são definidos pelo gestor. Aqui você só consulta.
             </p>
           ) : null}
 
-          <Abas abas={ABAS} ativa={aba} onTrocar={setAba} rotulo="Seções da disponibilidade" idBase={idBase} />
-
           <div role="tabpanel" id={`${idBase}-painel-${aba}`} aria-labelledby={`${idBase}-aba-${aba}`} className="dsp-painel" key={aba}>
             {aba === "status" ? (
-              painel === "prorrogar" && sessao ? (
-                <PainelProrrogar
-                  ocupado={ocupado}
-                  pode={pode}
-                  tz={tz}
-                  agora={agora}
-                  onCancelar={() => setPainel(null)}
-                  onProrrogar={(n) => executar(() => prorrogarAusencia(n), { title: "Ausência prorrogada", message: `Mais ${formatarMinutos(n)}.` })}
-                  onHorario={(iso) => executar(() => alterarRetorno(iso), { title: "Retorno atualizado", message: `Previsto para ${formatarRetorno(iso, tz)}.` })}
-                />
-              ) : painel?.tipo ? (
-                <PainelIniciar
-                  key={painel.tipo}
-                  tipo={painel.tipo}
-                  dados={dados}
-                  agora={agora}
-                  sugestao={{ rotulo: form.personalizado_rotulo, cor: form.personalizado_cor }}
-                  ocupado={ocupado}
-                  tz={tz}
-                  trocando={!!sessao}
-                  onConfirmar={iniciar}
-                  onCancelar={() => setPainel(null)}
-                />
-              ) : (
-                <>
-                  <span className="dsp-legenda">Alterar disponibilidade</span>
-                  <div className="dsp-opcoes">
-                    <button
-                      type="button"
-                      className={`dsp-opcao dsp-cor--verde${!sessao ? " is-atual" : ""}`}
-                      aria-pressed={!sessao}
-                      disabled={ocupado || !sessao}
-                      onClick={retornar}
-                    >
-                      <span className="dsp-opcao-icone"><StatusIcone tipo="disponivel" size={20} /></span>
-                      <span className="dsp-opcao-texto">Disponível<small>{!sessao ? "Status atual" : "Retornar ao atendimento"}</small></span>
-                    </button>
-                    {TIPOS.map((t) => {
-                      const atual = sessao?.tipo === t.id;
-                      const cor = t.id === "personalizada" ? (atual ? sessao.cor : form.personalizado_cor) : t.cor;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className={`dsp-opcao dsp-cor--${cor}${atual ? " is-atual" : ""}`}
-                          aria-pressed={atual}
-                          disabled={ocupado || atual || !pode.manual}
-                          onClick={() => setPainel({ tipo: t.id })}
-                        >
-                          <span className="dsp-opcao-icone"><StatusIcone tipo={t.id} size={20} /></span>
-                          <span className="dsp-opcao-texto">
-                            {t.id === "personalizada" && (atual ? sessao.rotulo : form.personalizado_rotulo.trim()) ? (atual ? sessao.rotulo : form.personalizado_rotulo.trim()) : t.rotulo}
-                            <small>{atual ? "Status atual" : form.mensagens[t.id].ativa ? "Com resposta automática" : "Sem resposta automática"}</small>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {!pode.manual && !sessao ? <p className="dsp-ajuda">O início manual de ausências está desativado pela empresa.</p> : null}
-                </>
-              )
+              <>
+                <CardStatus dados={dados} agora={agora} tz={tz} permiteAutomatico={permiteAutomatico && form.automacao_ativa}>
+                  {sessao && painel !== "prorrogar" && !painel?.tipo ? (
+                    <div className="dsp-card-acoes">
+                      <button type="button" className="dsp-btn dsp-btn--primario" onClick={retornar} disabled={ocupado}>Retornar ao atendimento</button>
+                      {pode.prorrogar || pode.retorno ? (
+                        <button type="button" className="dsp-btn" onClick={() => setPainel("prorrogar")} disabled={ocupado}>{pode.prorrogar ? "Prorrogar ausência" : "Mudar retorno"}</button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </CardStatus>
+
+                {!form.automacao_ativa ? (
+                  <p className="dsp-aviso-trava">
+                    <IconInfoCircle size={16} stroke={1.8} aria-hidden="true" /> O gestor pausou suas automações: o almoço não começa sozinho e o cliente não recebe aviso. Você continua podendo iniciar ausências.
+                  </p>
+                ) : null}
+
+                {painel === "prorrogar" && sessao ? (
+                  <PainelProrrogar
+                    ocupado={ocupado}
+                    pode={pode}
+                    tz={tz}
+                    agora={agora}
+                    onCancelar={() => setPainel(null)}
+                    onProrrogar={(n) => executar(() => prorrogarAusencia(n), { title: "Ausência prorrogada", message: `Mais ${formatarMinutos(n)}.` })}
+                    onHorario={(iso) => executar(() => alterarRetorno(iso), { title: "Retorno atualizado", message: `Previsto para ${formatarRetorno(iso, tz)}.` })}
+                  />
+                ) : painel?.tipo ? (
+                  <PainelIniciar
+                    key={painel.tipo}
+                    tipo={painel.tipo}
+                    dados={dados}
+                    agora={agora}
+                    sugestao={{ rotulo: form.personalizado_rotulo, cor: form.personalizado_cor }}
+                    ocupado={ocupado}
+                    tz={tz}
+                    trocando={!!sessao}
+                    avisoDe={avisoDe}
+                    onConfigurarAviso={podeEditarAviso ? irParaMensagem : null}
+                    onConfirmar={iniciar}
+                    onCancelar={() => setPainel(null)}
+                  />
+                ) : pode.manual ? (
+                  <>
+                    <span className="dsp-legenda">{sessao ? "Trocar para" : "Vou sair para…"}</span>
+                    <div className="dsp-opcoes">
+                      {TIPOS.filter((t) => sessao?.tipo !== t.id).map((t) => {
+                        const nome = t.id === "personalizada" && form.personalizado_rotulo.trim() ? form.personalizado_rotulo.trim() : t.acao;
+                        const avisa = salvo.automacao_ativa && salvo.mensagens[t.id].ativa;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className={`dsp-opcao dsp-cor--${t.id === "personalizada" ? form.personalizado_cor : t.cor}`}
+                            disabled={ocupado}
+                            onClick={() => setPainel({ tipo: t.id })}
+                          >
+                            <span className="dsp-opcao-icone"><StatusIcone tipo={t.id} size={20} /></span>
+                            <span className="dsp-opcao-texto">
+                              {nome}
+                              <small>{avisa ? "Avisa o cliente" : "Sem aviso ao cliente"}</small>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="dsp-ajuda">Suas conversas continuam com você. {dados.modo_filas === "bloquear" || dados.modo_filas === "redistribuir" ? "Enquanto estiver fora, a distribuição automática não manda conversas novas para você." : "Ninguém é transferido automaticamente."}</p>
+                  </>
+                ) : (
+                  <p className="dsp-ajuda">O início manual de ausências está desativado pela empresa.</p>
+                )}
+              </>
             ) : aba === "almoco" ? (
-              <FormHorarios form={form} set={setForm} pode={pode} fusoLabel={dados.fuso?.timezone_label} />
+              <FormHorarios form={form} set={setForm} pode={pode} fusoLabel={dados.fuso?.timezone_label} permiteAutomatico={permiteAutomatico} />
             ) : (
               <FormMensagens
                 form={form}
@@ -467,6 +327,7 @@ export default function MinhaDisponibilidadeModal({ onClose }) {
                 dados={dados}
                 empresaNome={dados.empresa_nome}
                 retornoAlmoco={dados.proximo_almoco?.fim}
+                tipoInicial={tipoMensagem}
               />
             )}
           </div>

@@ -201,6 +201,8 @@ html:not([data-theme="dark"]) .dsp-link { color: #1657c7; }
 .dsp-card-info { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
 .dsp-card-nome { font-size: 15.5px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
 .dsp-card-sub { font-size: 12.5px; color: var(--dsp-texto-2); }
+.dsp-card-acoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; padding-top: 14px; border-top: 1px solid var(--dsp-borda); }
+.dsp-card-status + .dsp-legenda, .dsp-card-status + .dsp-iniciar, .dsp-card-status + .dsp-aviso-trava { margin-top: 20px; }
 .dsp-card-retorno { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; text-align: right; }
 .dsp-contagem { font-size: 27px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--dsp-cor-texto); }
 .dsp-contagem--menor { font-size: 21px; color: var(--dsp-texto); }
@@ -266,6 +268,16 @@ html:not([data-theme="dark"]) .dsp-link { color: #1657c7; }
 .dsp-opcao-texto { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .dsp-opcao-texto small { font-size: 12px; font-weight: 500; color: var(--dsp-texto-2); }
 
+/* O que o cliente recebe (antes de confirmar a ausência) */
+.dsp-recebe { display: flex; gap: 11px; margin-top: 18px; padding: 12px 14px; border: 1px solid var(--dsp-borda); border-radius: 12px; background: var(--dsp-superficie); font-size: 13px; }
+.dsp-recebe > svg { flex: none; margin-top: 1px; color: var(--dsp-texto-2); }
+.dsp-recebe.is-ligado > svg { color: #15803d; }
+[data-theme="dark"] .dsp-recebe.is-ligado > svg { color: #4ade80; }
+.dsp-recebe > div { min-width: 0; }
+.dsp-recebe strong { display: block; font-weight: 600; }
+.dsp-recebe p { margin: 4px 0 0; line-height: 1.5; color: var(--dsp-texto-2); overflow-wrap: anywhere; }
+.dsp-recebe .dsp-link { margin: 4px 0 0 -6px; }
+
 /* ---------- Iniciar / prorrogar ---------- */
 .dsp-iniciar { padding: 18px; border: 1px solid var(--dsp-borda); border-radius: 14px; background: var(--dsp-superficie-2); }
 .dsp-iniciar h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 15px; font-weight: 650; }
@@ -320,11 +332,17 @@ html:not([data-theme="dark"]) .dsp-link { color: #1657c7; }
 .dsp-input--curto { width: auto; min-width: 90px; }
 input[type="number"].dsp-input--curto { width: 96px; }
 .dsp-textarea { min-height: 140px; resize: vertical; line-height: 1.5; }
+.dsp-ajuda--alerta { color: #9a5b00 !important; font-weight: 550; }
+[data-theme="dark"] .dsp-ajuda--alerta { color: #fbbf24 !important; }
 .dsp-ajuda { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--dsp-texto-2); }
 .dsp-erro { margin: 10px 0 0; font-size: 12.5px; font-weight: 600; color: var(--dsp-erro); }
 .dsp-campo-base .dsp-erro, .dsp-rodape-info.dsp-erro { margin: 0; color: var(--dsp-erro); }
 
-.dsp-form { display: flex; flex-direction: column; gap: 22px; }
+/* A configuração em uma frase */
+.dsp-resumo { display: flex; flex-wrap: wrap; margin: 0; padding: 12px 15px; border-radius: 12px; background: color-mix(in srgb, var(--dsp-realce) 8%, var(--dsp-superficie)); font-size: 13.5px; font-weight: 550; line-height: 1.5; }
+.dsp-resumo span + span::before { content: "·"; margin: 0 8px; color: var(--dsp-texto-2); }
+.dsp-legenda-linha { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.dsp-form { display: flex; flex-direction: column; gap: 24px; }
 .dsp-grupo { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 .dsp-modos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
@@ -350,7 +368,7 @@ input[type="number"].dsp-input--curto { width: 96px; }
 .dsp-modo.is-ativo .dsp-radio { border: 5px solid var(--dsp-realce); }
 
 .dsp-dias { list-style: none; margin: 0; padding: 0; border: 1px solid var(--dsp-borda); border-radius: 13px; overflow: hidden; }
-.dsp-dia { display: grid; grid-template-columns: 118px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; }
+.dsp-dia { display: grid; grid-template-columns: 106px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 52px; padding: 6px 14px; }
 .dsp-dia + .dsp-dia { border-top: 1px solid var(--dsp-borda); }
 .dsp-dia:not(.is-ativo) { background: var(--dsp-superficie-2); }
 .dsp-dia-nome { display: inline-flex; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; font-weight: 600; cursor: pointer; }
@@ -386,7 +404,11 @@ input[type="number"].dsp-input--curto { width: 96px; }
 }
 .dsp-msg-tipo svg { color: var(--dsp-cor-texto); }
 .dsp-msg-tipo.is-ativo { border-color: color-mix(in srgb, var(--dsp-cor) 60%, transparent); background: color-mix(in srgb, var(--dsp-cor) 11%, var(--dsp-superficie)); }
-.dsp-msg-on { width: 7px; height: 7px; border-radius: 50%; background: #16a34a; }
+.dsp-msg-topo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; min-height: 30px; margin-bottom: 12px; }
+.dsp-msg-estado { font-size: 11.5px; font-weight: 550; color: var(--dsp-texto-2); }
+.dsp-msg-estado.is-on { color: #15803d; }
+[data-theme="dark"] .dsp-msg-estado.is-on { color: #4ade80; }
+.dsp-variaveis-rotulo { align-self: center; font-size: 12.5px; color: var(--dsp-texto-2); }
 .dsp-msg-grade { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: start; }
 .dsp-msg-editor { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .dsp-msg-editor > .dsp-linha { border-top: 0; padding: 4px 0; }
@@ -506,8 +528,15 @@ input[type="number"].dsp-input--curto { width: 96px; }
   .dsp-dialogo-rodape .dsp-btn { flex: 1; }
   .dsp-card-status { grid-template-columns: auto minmax(0, 1fr); padding: 14px; gap: 12px; }
   .dsp-card-retorno { grid-column: 1 / -1; align-items: flex-start; text-align: left; padding-top: 10px; border-top: 1px solid var(--dsp-borda); }
-  .dsp-acoes--rapidas .dsp-btn { flex: 1 1 160px; }
-  .dsp-opcoes, .dsp-sk-grade { grid-template-columns: minmax(0, 1fr); }
+  .dsp-card-acoes .dsp-btn { flex: 1 1 160px; }
+  .dsp-opcao { min-height: 56px; }
+  .dsp-contagem--menor { font-size: 18px; }
+  .dsp-msg-tipos { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .dsp-msg-tipos::-webkit-scrollbar { display: none; }
+  .dsp-msg-tipo { flex: none; }
+  .dsp-opcoes, .dsp-sk-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .dsp-opcao { padding: 9px 11px; gap: 10px; }
+  .dspa .dsp-msg-tipos { margin-inline: 0; padding-inline: 0; }
   .dsp-btn { min-height: 42px; }
   .dsp-btn--pequeno { min-height: 38px; }
   .dsp-pend-lado .dsp-selo { display: none; }

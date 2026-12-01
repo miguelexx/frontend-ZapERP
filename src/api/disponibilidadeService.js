@@ -31,6 +31,7 @@ export const getMeusPendentes = () => get("/minha/pendentes");
 export const getEquipe = () => get("/equipe");
 export const getAtendente = (id) => get(`/equipe/${id}`);
 export const salvarAtendente = (id, body) => put(`/equipe/${id}`, body);
+export const iniciarAusenciaDe = (id, body) => post(`/equipe/${id}/iniciar`, body);
 export const finalizarAusencia = (id) => post(`/equipe/${id}/finalizar`);
 export const getAuditoria = (id) => get(`/equipe/${id}/auditoria`);
 export const aplicarLote = (body) => post("/equipe/lote", body);

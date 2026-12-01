@@ -16,6 +16,7 @@ import { shouldDeferLocalNotificationToWebPush } from "../push/pushPlatform"
 import { getApiBaseUrl } from "../api/baseUrl"
 import { fetchChatById, fetchUnreadSnapshot } from "../chats/chatService"
 import { createInFlightDeduper } from "../runtime/dedupeInFlight"
+import { cardEsperaAMensagem, combinarCardComEventos, criarRegistroDeEventosDoCard, preservarPreviaPendente } from "./cardRealtimePolicy.js"
 import {
   novoLoteAtualizarConversa,
   acumularAtualizarConversa,
@@ -687,7 +688,7 @@ function upsertModoSimplesListRowFromPayload(chatStore, payload, id) {
   if (!isEmpresaModoSimplesAtivoCliente() || !payloadImpactaListaLateral(payload)) return false
   if (getChatByIdFromStore(id, chatStore.chats)) return false
   // Não inventar row a partir do payload — só após GET autorizado (escopo setor/atendente).
-  void addChatIfAuthorized(chatStore, id)
+  void addChatIfAuthorized(chatStore, id, payload)
   return false
 }
 
@@ -702,29 +703,41 @@ function upsertModoSimplesListRowFromPayload(chatStore, payload, id) {
  * voo resolve sem mudar semântica: o GET é idempotente e quem espera recebe o mesmo resultado.
  */
 const dedupeAddChat = createInFlightDeduper()
+/** Eventos que chegaram antes/durante o GET do card — entram por cima dele (cardRealtimePolicy). */
+const eventosDoCard = criarRegistroDeEventosDoCard()
 
-async function addChatIfAuthorized(chatStore, conversaId) {
+async function addChatIfAuthorized(chatStore, conversaId, evento = null) {
   if (conversaId == null || conversaId === "") return false
   if (getChatByIdFromStore(conversaId, chatStore.chats)) return false
+  eventosDoCard.adicionar(conversaId, evento)
 
   return dedupeAddChat(conversaId, async () => {
     try {
       // Modo leve: é um card da lista, não a abertura da thread (ver chatService.fetchChatById).
       const data = await fetchChatById(conversaId, { lista: true })
-      const chat = data?.conversa ?? data
-      if (!chat?.id) return false
+      const recebido = data?.conversa ?? data
+      if (!recebido?.id) return false
+      const eventos = eventosDoCard.retirar(conversaId)
+      const chat = combinarCardComEventos(recebido, eventos)
       const latestStore = useChatStore.getState()
       if (getChatByIdFromStore(chat.id, latestStore.chats)) {
         latestStore.updateChat(chat)
         maybeRestoreMinhaFilaRow(chat)
         return true
       }
-      if (!shouldInsertChatRowInActiveList(chat, getActiveChatListView())) return false
+      if (cardEsperaAMensagem(chat, eventos)) return false
+      if (!shouldInsertChatRowInActiveList(chat, getActiveChatListView())) {
+        // Fora da aba visível: só o chip "Minha fila" acompanha (o card não é pintado aqui).
+        maybeRestoreMinhaFilaRow(chat)
+        return false
+      }
       if (latestStore.addChat(chat) === false) return false
       maybeRestoreMinhaFilaRow(chat, { bumpStatusChips: true })
       return true
     } catch (_) {
       return false
+    } finally {
+      eventosDoCard.retirar(conversaId)
     }
   })
 }
@@ -772,13 +785,25 @@ function emitMinhaFilaOptimisticMutation(rawPayload, opts = {}) {
     const closeTombstoneActive = !!tomb && Number(tomb.expiresAt || 0) > Date.now()
     if (closeTombstoneActive) return
   }
+  // `conversa_reaberta` só existe quando o banco passou de encerrada para aberta: derruba a trava de
+  // encerramento mesmo com o card já fora da lista. Sem isto, o cliente que respondia até 90 s
+  // depois de a conversa ser finalizada não aparecia para quem finalizou.
+  const tombEncerramento = chatStore.chatListHiddenClosed?.[String(id)]
+  const reabreEncerradaRecente =
+    opts.reabertura === true && !closed && !existingRow && Number(tombEncerramento?.expiresAt || 0) > Date.now()
   useChatStore.getState().emitChatListOptimisticMutation({
     id,
     patch,
     previousRow: existingRow || null,
-    type: closed ? "encerrar_conversa" : wasClosed && inMinhaFila ? "reabrir_conversa" : undefined,
+    type: closed
+      ? "encerrar_conversa"
+      : (wasClosed && inMinhaFila) || reabreEncerradaRecente
+        ? "reabrir_conversa"
+        : undefined,
     removeFromMinhaFila: statusKnown && !inMinhaFila,
-    restoreMinhaFila: inMinhaFila,
+    // Conversa fora da lista NÃO entra pelo payload do evento (linha parcial = card "Sem mensagens"
+    // com data de criação e sem foto). Quem insere é o addChatIfAuthorized, com o card do GET.
+    restoreMinhaFila: inMinhaFila && (Boolean(existingRow) || opts.linhaCompleta === true),
     bumpStatusChips: inMinhaFila && !existingRow && !closed,
     row: decisionRow,
   })
@@ -1225,7 +1250,8 @@ export function initSocket(token) {
   socket.on("nova_conversa", (payload) => {
     if (!payload?.id) return
     if (shouldIgnoreByCompany(payload)) return
-    void addChatIfAuthorized(useChatStore.getState(), payload.id)
+    // Com a prévia (contato novo escreveu), o card nasce com a mensagem em vez de "Sem mensagens".
+    void addChatIfAuthorized(useChatStore.getState(), payload.id, payload.ultima_mensagem_preview ? payload : null)
   })
 
   socket.on("acesso_numeros_atualizado", (payload = {}) => {
@@ -1307,7 +1333,7 @@ export function initSocket(token) {
     if (!jaNaLista) {
       // Não adicionar row inventada pelo socket — fetch autorizado (setor/atendente).
       // Preview/unread/bump só aplicam se a conversa já estiver na lista (setUltimaMensagemEBump no-op se idx<0).
-      void addChatIfAuthorized(chatStore, conversaId).then((added) => {
+      void addChatIfAuthorized(chatStore, conversaId, { ultima_mensagem_preview: msg }).then((added) => {
         if (!added) return
         const store = useChatStore.getState()
         if (typeof store.setUltimaMensagemEBump === "function") {
@@ -1669,8 +1695,11 @@ export function initSocket(token) {
     let listRowChanged = false
     if (idx < 0 && !isClosedAttendance(payload)) {
       listRowChanged = upsertModoSimplesListRowFromPayload(chatStore, payload, id) || listRowChanged
-      if (Object.prototype.hasOwnProperty.call(payload, "departamento_id")) {
-        void addChatIfAuthorized(chatStore, id)
+      if (
+        Object.prototype.hasOwnProperty.call(payload, "departamento_id") ||
+        (payloadImpactaListaLateral(payload) && shouldBeInMinhaFilaForCurrentUser(payload))
+      ) {
+        void addChatIfAuthorized(chatStore, id, payload)
       }
     }
     if (idx >= 0) {
@@ -1845,7 +1874,7 @@ export function initSocket(token) {
     // patchEverywhere trata os eventos AUTORITATIVOS de movimentação de atendimento
     // (conversa_reaberta / conversa_transferida / conversa_atribuida / conversa_encerrada):
     // aqui a reabertura/transferência é intencional e pode desfazer um encerramento recente.
-    emitMinhaFilaOptimisticMutation(p, { authoritativeReopen: true })
+    emitMinhaFilaOptimisticMutation(p, { authoritativeReopen: true, reabertura: opts.reabertura === true })
     const chatStore = useChatStore.getState()
     const chats = chatStore.chats || []
     const idx = getChatsByIdIndex(chats).indexById.get(String(p.id)) ?? -1
@@ -1861,7 +1890,7 @@ export function initSocket(token) {
       }
     } else if (!closed) {
       try {
-        listRowChanged = (await addChatIfAuthorized(chatStore, p.id)) === true
+        listRowChanged = (await addChatIfAuthorized(chatStore, p.id, p)) === true
       } catch (_) {}
     }
     const convStore = useConversaStore.getState()
@@ -1909,7 +1938,7 @@ export function initSocket(token) {
   socket.on("conversa_reaberta", (payload) => {
     logSocketConversaDebug("conversa_reaberta", payload)
     void (async () => {
-      await patchEverywhere(payload, { forceResync: true })
+      await patchEverywhere(payload, { forceResync: true, reabertura: true })
       const p0 = unwrapSocketChatPayload(payload)
       if (shouldIgnoreByCompany(p0)) return
       const id = p0?.id ?? p0?.conversa_id
@@ -2038,17 +2067,18 @@ export function initSocket(token) {
           needsListResync = true
           return
         }
-        const chat = data?.conversa ? data.conversa : data
-        if (!chat?.id) {
+        const recebido = data?.conversa ? data.conversa : data
+        if (!recebido?.id) {
           needsListResync = true
           return
         }
-        emitMinhaFilaOptimisticMutation(chat)
+        const chat = preservarPreviaPendente(recebido, getChatByIdFromStore(id))
+        emitMinhaFilaOptimisticMutation(chat, { linhaCompleta: true })
         const latestStore = useChatStore.getState()
         const view = getActiveChatListView()
         const closed = isClosedAttendance(chat)
         const wasInList = !!getChatByIdFromStore(id, latestStore.chats)
-        const canInsert = (!closed || getAdminAtendenteFilterScope(view) != null) && shouldInsertChatRowInActiveList(chat, view)
+        const canInsert = !cardEsperaAMensagem(chat, [rawPayload]) && (!closed || getAdminAtendenteFilterScope(view) != null) && shouldInsertChatRowInActiveList(chat, view)
         if (wasInList) {
           latestStore.updateChat(chat)
           if (dropChatFromViewerListIfNeeded(latestStore, chat, id)) {

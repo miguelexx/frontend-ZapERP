@@ -468,11 +468,18 @@ export function rowStillBelongsToEmAtendimentoLiveScope(row, { user, adminAtende
   return row.atendente_id != null;
 }
 
+function previaPendente(row) {
+  return Number(row?.ui_previa_pendente_ate || 0) > Date.now();
+}
+
 export function mergeActiveTabBackgroundRows(current, incoming, order, opts) {
   const tab = String(opts?.tab || "");
   // Minha fila busca todas as páginas: o GET é a lista inteira. Preservar extras
   // locais recolocava cards já assumidos/encerrados até o F5.
-  if (opts?.incomingIsComplete === true) return incoming;
+  // Exceção: o card que acabou de nascer da prévia do socket — a mensagem dele ainda não foi gravada,
+  // então o GET não o conhece; tirá-lo agora faria o card piscar (socket/cardRealtimePolicy.js).
+  const soPreviaPendente = opts?.incomingIsComplete === true;
+  if (soPreviaPendente && !(Array.isArray(current) ? current : []).some(previaPendente)) return incoming;
   const incomingKeys = new Set(
     (Array.isArray(incoming) ? incoming : [])
       .map((row) => chatRowStableKey(row))
@@ -482,6 +489,7 @@ export function mergeActiveTabBackgroundRows(current, incoming, order, opts) {
   const preserved = (Array.isArray(current) ? current : []).filter((row) => {
     const key = chatRowStableKey(row);
     if (!key || incomingKeys.has(key)) return false;
+    if (soPreviaPendente && !previaPendente(row)) return false;
     if (hiddenIds?.has?.(String(row?.id))) return false;
     if (!viewerCanSeeConversationRow(row, opts?.user)) return false;
     return rowStillBelongsToActiveTab(row, tab, opts);

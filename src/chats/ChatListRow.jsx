@@ -47,6 +47,7 @@ import {
   isEmAtendimentoUltimaDoCliente,
   getAtendimentoAssigneeNames,
   resolveListaAudioDurationSec,
+  avisoDoCard,
 } from "./chatListRowAtendimento";
 import { AguardandoRetornoIndicador } from "../disponibilidade/SmartStatusButton";
 import { chatRowPropsAreEqual } from "./chatListRowCompare";
@@ -759,17 +760,34 @@ function isReabertaPorFaltaInteracao(chat) {
   return chat?.reaberta_por_falta_interacao === true || Boolean(chat?.reaberta_falta_interacao_em);
 }
 
-function ReabertaFaltaInteracaoBadge({ sub = false }) {
+/**
+ * Avisos do card (reaberta por falta de interação / reaberto pelo cliente) numa faixa própria, de
+ * largura inteira, abaixo da prévia. Na coluna do selo o rótulo cortava ("…falta de inter…") e
+ * ainda esmagava a prévia (01/12/2026). Altura espelhada no estimador: `avisoDoCard`.
+ */
+function AvisoDoCard({ tipo }) {
+  if (!tipo) return null;
+  return (
+    <div className="chat-list-row-aviso">
+      {tipo === "reaberta_falta" ? (
+        <ReabertaFaltaInteracaoBadge />
+      ) : (
+        <span className="chat-list-status-note" title="Cliente voltou a enviar mensagem após encerramento por ausência">
+          Reaberto pelo cliente
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ReabertaFaltaInteracaoBadge() {
   return (
     <span
-      className={
-        "chat-list-status-tech chat-list-status-tech--reaberta-falta zap-badge-reaberta-falta" +
-        (sub ? " chat-list-status-tech--reaberta-falta-sub" : "")
-      }
+      className="chat-list-status-tech chat-list-status-tech--reaberta-falta zap-badge-reaberta-falta"
       title="Reaberta automaticamente por falta de interação do atendente (gestor notificado)"
     >
       <span className="chat-list-status-tech-reaberta-dot zap-dot" aria-hidden="true" />
-      <span className="chat-list-status-tech-reaberta-label">Reaberta por falta de interação do atendente</span>
+      <span className="chat-list-status-tech-reaberta-label">Reaberta por falta de interação</span>
     </span>
   );
 }
@@ -1143,10 +1161,6 @@ function StatusPill({
   /** Sem “Em atendimento” quando já há etiqueta de aguardando cliente ou atendente — libera espaço ao nome. */
   const suprimirPilulaEmAtendimento =
     s === "em_atendimento" && (aguardandoClienteAutomatico || aguardandoFuncionarioVisivel);
-  const reabertoHint =
-    typeof chat?.ui_hint_reaberto_ausencia_cliente === "number" &&
-    Date.now() - chat.ui_hint_reaberto_ausencia_cliente < 120000;
-  const reabertaFaltaInteracao = isReabertaPorFaltaInteracao(chat);
 
   // A conversa da campanha permanece "aberta" no backend para preservar o
   // roteamento. Enquanto ainda não houve resposta, porém, o card deve comunicar
@@ -1241,11 +1255,6 @@ function StatusPill({
           nivel={chat?.aguardando_cliente_nivel || nivelFromAutoTags(chat?.tags)}
           minuteTick={minuteTick}
         />
-        {reabertoHint ? (
-          <span className="chat-list-status-note" title="Cliente voltou a enviar mensagem após encerramento por ausência">
-            Reaberto pelo cliente
-          </span>
-        ) : null}
       </>
     );
     if (pagamentoSubAguardando) {
@@ -1279,11 +1288,6 @@ function StatusPill({
               {it.prefix}
             </span>
             <span className="chat-list-status-hud-text">{it.label}</span>
-          </span>
-        ) : null}
-        {reabertoHint ? (
-          <span className="chat-list-status-note" title="Cliente voltou a enviar mensagem após encerramento por ausência">
-            Reaberto pelo cliente
           </span>
         ) : null}
         {aguardandoClienteAutomatico ? (
@@ -1331,7 +1335,7 @@ function StatusPill({
     !resolveModoSimplesAguardandoEffective(chat)
   ) {
     return (
-      <span className={`chat-list-statusRow${reabertaFaltaInteracao ? " chat-list-statusRow--reaberta-falta" : ""}`}>
+      <span className="chat-list-statusRow">
         <span className="chat-list-statusRow-primary">
           <span className="chat-list-status open chat-list-status--hud-open" title="Aberta">
             <span className="chat-list-status-hud-prefix chat-list-status-hud-prefix--aberta" aria-hidden>
@@ -1340,16 +1344,6 @@ function StatusPill({
             <span className="chat-list-status-hud-text">Aberta</span>
           </span>
         </span>
-        {reabertaFaltaInteracao ? (
-          <span className="chat-list-statusRow-sub">
-            <ReabertaFaltaInteracaoBadge sub />
-          </span>
-        ) : null}
-        {reabertoHint ? (
-          <span className="chat-list-status-note" title="Cliente voltou a enviar mensagem após encerramento por ausência">
-            Reaberto pelo cliente
-          </span>
-        ) : null}
       </span>
     );
   }
@@ -1821,6 +1815,7 @@ function ChatRow({
             )}
           </div>
         </div>
+        <AvisoDoCard tipo={avisoDoCard(chat)} />
         {waLabels.length > 0 ? (
           <div className="chat-list-row-wa-labels" aria-label="Etiquetas do WhatsApp">
             {waLabels.slice(0, 3).map((label) => (

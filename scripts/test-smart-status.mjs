@@ -61,10 +61,10 @@ test("contagem regressiva e rótulos de tempo", () => {
   assert.equal(u.contagemRegressiva("2026-12-01T16:00:00Z", t), null);
   assert.equal(u.formatarRetorno("2026-12-01T16:00:00Z", TZ, t), "13:00");
   assert.equal(u.formatarRetorno("2026-12-02T16:00:00Z", TZ, t), "02/12 13:00");
-  assert.equal(u.formatarMinutos(90), "1h 30min");
+  assert.equal(u.formatarMinutos(90), "1h 30 min");
   assert.equal(u.formatarMinutos(null), "—");
   assert.equal(u.formatarEspera("2026-12-01T15:59:40Z", t), "agora");
-  assert.equal(u.formatarEspera("2026-12-01T15:48:00Z", t), "há 12min");
+  assert.equal(u.formatarEspera("2026-12-01T15:48:00Z", t), "há 12 min");
 });
 
 test("horários: replicar para dias úteis não mexe no fim de semana; validação igual à do servidor", () => {
@@ -137,6 +137,35 @@ test("almoço programado só serve de retorno quando está perto", () => {
   assert.equal(u.almocoServeDeRetorno({ inicio: "2026-12-01T11:30:00Z", fim: "2026-12-01T12:30:00Z" }, t), true);
   assert.equal(u.almocoServeDeRetorno({ inicio: "2026-12-04T15:00:00Z", fim: "2026-12-04T16:00:00Z" }, t), false);
   assert.equal(u.almocoServeDeRetorno(null, t), false);
+});
+
+test("resumo do horário em uma frase", () => {
+  const h = (d, i, f) => ({ dia_semana: d, inicio: i, fim: f, ativo: true });
+  const uteis = [1, 2, 3, 4, 5].map((d) => h(d, "12:00", "13:00"));
+  assert.equal(u.resumoHorarios(uteis), "Seg a Sex, 12:00–13:00");
+  assert.equal(u.resumoHorarios([...uteis.slice(0, 4), h(5, "11:30", "12:30")]), "Seg a Qui, 12:00–13:00; Sex, 11:30–12:30");
+  assert.equal(u.resumoHorarios([h(1, "12:00", "13:00"), h(3, "12:00", "13:00")]), "Seg, Qua, 12:00–13:00");
+  assert.equal(u.resumoHorarios([...uteis, h(6, "12:00", "13:00"), h(0, "12:00", "13:00")]), "Seg a Dom, 12:00–13:00");
+  assert.equal(u.resumoHorarios([{ ...h(1, "12:00", "13:00"), ativo: false }]), "");
+  assert.equal(u.resumoHorarios(null), "");
+});
+
+test("quando: hoje, amanhã e dia da semana no fuso da empresa", () => {
+  const t = Date.parse("2026-12-04T23:00:00Z"); // sexta, 20h em Brasília
+  assert.equal(u.formatarQuando("2026-12-05T00:30:00Z", TZ, t), "hoje às 21:30");
+  assert.equal(u.formatarQuando("2026-12-05T15:00:00Z", TZ, t), "amanhã às 12:00");
+  assert.equal(u.formatarQuando("2026-12-07T15:00:00Z", TZ, t), "seg, 07/12 às 12:00");
+});
+
+test("aviso ao cliente: diz o que REALMENTE sai (ou por que não sai)", () => {
+  const dados = { textos_padrao: { pausa: "Volto às {hora_retorno}." }, usuario: { nome: "Ana" }, fuso: { timezone: TZ } };
+  const form = (extra = {}, m = {}) => ({ ...u.formDaConfig({ config: {}, mensagens: { pausa: { ativa: true, texto: "Meu texto {hora_retorno}", ...m } } }), ...extra });
+  const p = { tipo: "pausa", dados, retornoIso: "2026-12-01T17:30:00Z" };
+  assert.deepEqual(u.avisoDaAusencia({ ...p, form: form() }), { texto: "Meu texto 14:30" });
+  assert.match(u.avisoDaAusencia({ ...p, form: form({}, { ativa: false }) }).motivo, /não recebe aviso/);
+  assert.match(u.avisoDaAusencia({ ...p, form: form({ automacao_ativa: false }) }).motivo, /pausadas/);
+  assert.deepEqual(u.avisoDaAusencia({ ...p, form: form(), dados: { ...dados, permite_mensagens_proprias: false } }), { texto: "Volto às 14:30." });
+  assert.deepEqual(u.avisoDaAusencia({ ...p, form: form({}, { texto: "" }), retornoIso: null }), { texto: "Volto em breve." });
 });
 
 console.log(`\n${n} testes do Smart Status passaram.`);

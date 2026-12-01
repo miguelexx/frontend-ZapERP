@@ -86,6 +86,7 @@ html[data-zap-simple="1"] body .app-layout #main-content .chat-list-assignee,
 html[data-zap-simple="1"] body .app-layout #main-content .chat-list-atendente-admin,
 html[data-zap-simple="1"] body .app-layout #main-content .chat-list-encontrado-por,
 html[data-zap-simple="1"] body .app-layout #main-content .chat-list-whatsapp-instance,
+html[data-zap-simple="1"] body .app-layout #main-content .chat-list-row-aviso,
 html[data-zap-simple="1"] body .app-layout #main-content .chat-list-row-tags,
 html[data-zap-simple="1"] body .app-layout #main-content .chat-list-row-wa-labels {
   display: none !important;

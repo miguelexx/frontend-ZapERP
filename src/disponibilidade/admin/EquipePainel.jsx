@@ -1,57 +1,94 @@
 import { useEffect, useMemo, useState } from "react";
-import { IconEdit, IconHistory, IconLock, IconPlayerStop, IconSearch } from "@tabler/icons-react";
+import { IconHistory, IconLock, IconMessageCircle, IconSearch, IconSettings, IconUserCheck, IconUserPause } from "@tabler/icons-react";
 import ConfirmDialog from "../../components/feedback/ConfirmDialog";
+import { useAuthStore } from "../../auth/authStore";
 import { useNotificationStore } from "../../notifications/notificationStore";
 import { friendlyApiError } from "../../utils/friendlyApiError";
 import { getAvatarColor, avatarInitials } from "../../utils/avatarColor";
 import { finalizarAusencia } from "../../api/disponibilidadeService";
+import { useDisponibilidadeStore } from "../disponibilidadeStore";
 import { StatusSelo } from "../StatusIcone";
-import { TIPOS, formatarRetorno } from "../disponibilidadeUtils";
+import { TIPOS, formatarEspera, formatarQuando, formatarRetorno, resumoHorarios } from "../disponibilidadeUtils";
 import AtendenteDrawer from "./AtendenteDrawer";
 import AuditoriaDrawer from "./AuditoriaDrawer";
 import LoteModal from "./LoteModal";
+import PrimeirosPassos from "./PrimeirosPassos";
 
 const POR_PAGINA = 15;
-const CARDS = [
-  { k: "total", rotulo: "Total de atendentes", cor: "cinza" },
-  { k: "disponiveis", rotulo: "Disponíveis", cor: "verde", status: "disponivel" },
-  { k: "almoco", rotulo: "Em horário de almoço", cor: "laranja", status: "almoco" },
-  { k: "pausa", rotulo: "Em pausa", cor: "amarelo", status: "pausa" },
-  { k: "reuniao", rotulo: "Em reunião", cor: "azul", status: "reuniao" },
-  { k: "treinamento", rotulo: "Em treinamento", cor: "roxo", status: "treinamento" },
-  { k: "indisponiveis", rotulo: "Indisponíveis", cor: "vermelho", status: "indisponiveis" },
-  { k: "clientes_aguardando", rotulo: "Clientes aguardando retorno", cor: "ciano" },
+const STATUS = [
+  { id: "disponivel", rotulo: "Disponíveis", cor: "verde", k: "disponiveis" },
+  { id: "almoco", rotulo: "Almoço", cor: "laranja", k: "almoco" },
+  { id: "pausa", rotulo: "Pausa", cor: "amarelo", k: "pausa" },
+  { id: "reuniao", rotulo: "Reunião", cor: "azul", k: "reuniao" },
+  { id: "treinamento", rotulo: "Treinamento", cor: "roxo", k: "treinamento" },
+  // Junta "indisponível" e as ausências personalizadas (mesma conta do servidor).
+  { id: "indisponiveis", rotulo: "Indisponíveis", cor: "vermelho", k: "indisponiveis" },
 ];
-const FILTROS = { busca: "", departamento: "", status: "", modo: "", resposta: "" };
+const FILTROS = { busca: "", departamento: "", status: "", modo: "", resposta: "", esperando: "" };
 
 const normalizar = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 const COLUNAS = [
   { id: "nome", rotulo: "Atendente", valor: (i) => normalizar(i.nome) },
-  { id: "departamento", rotulo: "Departamento", valor: (i) => normalizar(i.departamentos[0]?.nome || "zzz") },
-  { id: "status", rotulo: "Status", valor: (i) => `${i.status === "disponivel" ? "z" : "a"}${normalizar(i.status_rotulo)}` },
-  { id: "almoco", rotulo: "Almoço", valor: (i) => i.almoco_inicio || "99" },
-  { id: "retorno", rotulo: "Retorno", valor: (i) => i.retorno_previsto || "9999" },
-  { id: "modo", rotulo: "Ativação", valor: (i) => i.modo },
-  { id: "resposta", rotulo: "Resposta automática", valor: (i) => (i.resposta_automatica ? 0 : 1) },
-  { id: "clientes", rotulo: "Aguardando", valor: (i) => -i.clientes_aguardando },
+  // Ausentes primeiro (é o que o gestor precisa ver); depois por quem volta antes.
+  { id: "status", rotulo: "Agora", valor: (i) => `${i.sessao ? "a" : "z"}${i.retorno_previsto || "9999"}` },
+  { id: "almoco", rotulo: "Horário de almoço", valor: (i) => i.almoco_inicio || "99" },
+  { id: "resposta", rotulo: "Aviso ao cliente", valor: (i) => (i.resposta_automatica ? 0 : 1) },
+  { id: "clientes", rotulo: "Clientes esperando", valor: (i) => -i.clientes_aguardando },
 ];
+
+/** Três números que respondem "como está a equipe agora?". */
+function Resumo({ itens, ind, filtros, set }) {
+  const ausentes = itens.filter((i) => i.sessao);
+  const proximo = ausentes.map((i) => i.retorno_previsto).filter(Boolean).sort()[0];
+  const comEspera = itens.filter((i) => i.clientes_aguardando > 0).length;
+  const detalhe = STATUS.filter((s) => s.id !== "disponivel" && ind[s.k]).map((s) => `${ind[s.k]} ${s.rotulo.toLowerCase()}`).join(" · ");
+  return (
+    <div className="dspa-resumo">
+      <div className="dspa-resumo-item dsp-cor--verde">
+        <IconUserCheck size={22} stroke={1.7} aria-hidden="true" />
+        <div><strong>{ind.disponiveis}<small> de {ind.total}</small></strong><span>disponíveis agora</span></div>
+      </div>
+      <div className="dspa-resumo-item dsp-cor--laranja">
+        <IconUserPause size={22} stroke={1.7} aria-hidden="true" />
+        <div><strong>{ausentes.length}</strong><span>{ausentes.length === 1 ? "em ausência" : "em ausência"}{detalhe ? <small>{detalhe}</small> : proximo ? null : <small>ninguém fora no momento</small>}</span></div>
+      </div>
+      <button
+        type="button"
+        className={`dspa-resumo-item dsp-cor--${ind.clientes_aguardando ? "vermelho" : "cinza"}${filtros.esperando ? " is-ativo" : ""}`}
+        aria-pressed={!!filtros.esperando}
+        disabled={!ind.clientes_aguardando && !filtros.esperando}
+        title={filtros.esperando ? "Mostrar todos" : "Ver só quem tem cliente esperando"}
+        onClick={() => set({ esperando: filtros.esperando ? "" : "sim" })}
+      >
+        <IconMessageCircle size={22} stroke={1.7} aria-hidden="true" />
+        <div><strong>{ind.clientes_aguardando}</strong><span>{ind.clientes_aguardando === 1 ? "cliente esperando resposta" : "clientes esperando resposta"}<small>{comEspera ? `com ${plural(comEspera, "atendente", "atendentes")}` : "escreveram durante uma ausência"}</small></span></div>
+      </button>
+    </div>
+  );
+}
 
 export default function EquipePainel({ dados, recarregar }) {
   const showToast = useNotificationStore((s) => s.showToast);
+  const companyId = useAuthStore((s) => s.user?.company_id);
+  const offsetMs = useDisponibilidadeStore((s) => s.offsetMs);
   const [filtros, setFiltros] = useState(FILTROS);
-  const [ordem, setOrdem] = useState({ col: "nome", desc: false });
+  const [ordem, setOrdem] = useState({ col: "status", desc: false });
   const [pagina, setPagina] = useState(1);
   const [selecao, setSelecao] = useState(() => new Set());
   const [editando, setEditando] = useState(null);
   const [auditando, setAuditando] = useState(null);
-  const [lote, setLote] = useState(false);
+  /** null | { ids, inicial } — o guia já abre com os atendentes e a opção certa marcados. */
+  const [lote, setLote] = useState(null);
   const [finalizar, setFinalizar] = useState(null);
 
   const perms = dados.permissoes || {};
   const podeGerenciar = perms.equipe_gerenciar && dados.instalado && dados.modulo_ligado;
+  const permiteAutomatico = dados.permite_automatico !== false;
   const tz = dados.fuso?.timezone;
   const itens = dados.itens || [];
+  const agora = Date.now() + offsetMs;
   const set = (p) => {
     setFiltros((f) => ({ ...f, ...p }));
     setPagina(1);
@@ -66,7 +103,8 @@ export default function EquipePainel({ dados, recarregar }) {
         (!filtros.status ||
           (filtros.status === "indisponiveis" ? ["indisponivel", "personalizada"].includes(i.status) : i.status === filtros.status)) &&
         (!filtros.modo || i.modo === filtros.modo) &&
-        (!filtros.resposta || (filtros.resposta === "sim") === i.resposta_automatica)
+        (!filtros.resposta || (filtros.resposta === "sim") === i.resposta_automatica) &&
+        (!filtros.esperando || i.clientes_aguardando > 0)
     );
     const valor = COLUNAS.find((c) => c.id === ordem.col).valor;
     return lista.sort((a, b) => {
@@ -119,31 +157,69 @@ export default function EquipePainel({ dados, recarregar }) {
 
   const temFiltro = Object.values(filtros).some((v) => v.trim());
 
+  const situacao = (i) => {
+    if (!i.sessao) return null;
+    const desde = i.sessao.inicio ? formatarEspera(i.sessao.inicio, agora) : "";
+    const vencido = i.retorno_previsto && new Date(i.retorno_previsto).getTime() <= agora;
+    const volta = !i.retorno_previsto ? "sem previsão de volta" : vencido ? `deveria ter voltado às ${formatarRetorno(i.retorno_previsto, tz, agora)}` : `volta ${formatarQuando(i.retorno_previsto, tz, agora).replace(/^hoje /, "")}`;
+    return <small className={vencido ? "dspa-alerta" : undefined}>{volta}{desde ? ` · saiu ${desde}` : ""}</small>;
+  };
+  const almoco = (i) => {
+    const horario = i.dias_almoco ? resumoHorarios(i.dias_almoco) : i.almoco_inicio;
+    if (!horario) return <span className="dspa-vazio-celula">Não definido</span>;
+    const sozinho = i.modo === "automatico" && i.automacao_ativa && permiteAutomatico;
+    return (
+      <>
+        <span>{horario}</span>
+        <small>{sozinho ? "Começa sozinho" : i.modo === "automatico" ? (i.automacao_ativa ? "Automático desligado pela empresa" : "Automático pausado") : "Início manual"}</small>
+      </>
+    );
+  };
+  const aviso = (i) => {
+    const n = i.tipos_com_resposta?.length;
+    if (i.resposta_automatica) {
+      return (
+        <>
+          <span className="dspa-sim">Ligado</span>
+          {n ? <small title={i.tipos_com_resposta.map((t) => TIPOS.find((x) => x.id === t)?.curto || t).join(", ")}>{n === TIPOS.length ? "em todas as ausências" : n <= 2 ? i.tipos_com_resposta.map((t) => TIPOS.find((x) => x.id === t)?.curto || t).join(" e ") : `em ${n} tipos de ausência`}</small> : null}
+        </>
+      );
+    }
+    return <><span className="dspa-vazio-celula">Desligado</span>{n && !i.automacao_ativa ? <small>automações pausadas</small> : null}</>;
+  };
+
   return (
     <>
+      {podeGerenciar && dados.ativo ? (
+        <PrimeirosPassos
+          itens={itens}
+          companyId={companyId}
+          permiteAutomatico={permiteAutomatico}
+          onDefinirHorario={(ids) => setLote({ ids, inicial: ["horarios", ...(permiteAutomatico ? ["modo"] : [])] })}
+          onLigarAviso={(ids) => setLote({ ids, inicial: ["resposta"] })}
+        />
+      ) : null}
+
+      {dados.indicadores ? <Resumo itens={itens} ind={dados.indicadores} filtros={filtros} set={set} /> : null}
+
       {dados.indicadores ? (
-        <div className="dspa-cards">
-          {CARDS.map((c) => {
-            const ativo = c.status && filtros.status === c.status;
-            const conteudo = (
-              <>
-                <span className="dspa-card-topo"><span className="dsp-selo-ponto" aria-hidden="true" />{c.rotulo}</span>
-                <strong>{dados.indicadores[c.k]}</strong>
-              </>
-            );
-            return c.status ? (
+        <div className="dspa-status" role="group" aria-label="Filtrar por status">
+          <button type="button" className={`dspa-chip${filtros.status ? "" : " is-ativo"}`} aria-pressed={!filtros.status} onClick={() => set({ status: "" })}>
+            Todos <b>{dados.indicadores.total}</b>
+          </button>
+          {STATUS.map((s) => {
+            const n = dados.indicadores[s.k];
+            const ativo = filtros.status === s.id;
+            return (
               <button
-                key={c.k}
+                key={s.id}
                 type="button"
-                className={`dspa-card dsp-cor--${c.cor}${ativo ? " is-ativo" : ""}`}
-                aria-pressed={!!ativo}
-                title={ativo ? "Remover filtro" : `Filtrar por: ${c.rotulo}`}
-                onClick={() => set({ status: ativo ? "" : c.status })}
+                className={`dspa-chip dsp-cor--${s.cor}${ativo ? " is-ativo" : ""}${n ? "" : " is-zero"}`}
+                aria-pressed={ativo}
+                onClick={() => set({ status: ativo ? "" : s.id })}
               >
-                {conteudo}
+                <span className="dsp-selo-ponto" aria-hidden="true" />{s.rotulo} <b>{n}</b>
               </button>
-            ) : (
-              <div key={c.k} className={`dspa-card dsp-cor--${c.cor}`}>{conteudo}</div>
             );
           })}
         </div>
@@ -154,25 +230,21 @@ export default function EquipePainel({ dados, recarregar }) {
           <IconSearch size={16} stroke={1.8} aria-hidden="true" />
           <input className="dsp-input" type="search" placeholder="Buscar atendente" aria-label="Buscar atendente" value={filtros.busca} onChange={(e) => set({ busca: e.target.value })} />
         </label>
-        <select className="dsp-input" aria-label="Departamento" value={filtros.departamento} onChange={(e) => set({ departamento: e.target.value })}>
-          <option value="">Todos os departamentos</option>
-          {dados.departamentos.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+        {dados.departamentos.length > 1 ? (
+          <select className="dsp-input" aria-label="Departamento" value={filtros.departamento} onChange={(e) => set({ departamento: e.target.value })}>
+            <option value="">Todos os departamentos</option>
+            {dados.departamentos.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+          </select>
+        ) : null}
+        <select className="dsp-input" aria-label="Como o almoço começa" value={filtros.modo} onChange={(e) => set({ modo: e.target.value })}>
+          <option value="">Almoço: qualquer início</option>
+          <option value="automatico">Almoço automático</option>
+          <option value="manual">Almoço manual</option>
         </select>
-        <select className="dsp-input" aria-label="Status" value={filtros.status} onChange={(e) => set({ status: e.target.value })}>
-          <option value="">Todos os status</option>
-          <option value="disponivel">Disponível</option>
-          {TIPOS.map((t) => <option key={t.id} value={t.id}>{t.rotulo}</option>)}
-          <option value="indisponiveis">Indisponíveis (todos)</option>
-        </select>
-        <select className="dsp-input" aria-label="Modo de ativação" value={filtros.modo} onChange={(e) => set({ modo: e.target.value })}>
-          <option value="">Manual e automático</option>
-          <option value="manual">Manual</option>
-          <option value="automatico">Automático</option>
-        </select>
-        <select className="dsp-input" aria-label="Resposta automática" value={filtros.resposta} onChange={(e) => set({ resposta: e.target.value })}>
-          <option value="">Resposta: todas</option>
-          <option value="sim">Resposta ativada</option>
-          <option value="nao">Resposta desativada</option>
+        <select className="dsp-input" aria-label="Aviso ao cliente" value={filtros.resposta} onChange={(e) => set({ resposta: e.target.value })}>
+          <option value="">Aviso: todos</option>
+          <option value="sim">Com aviso ao cliente</option>
+          <option value="nao">Sem aviso ao cliente</option>
         </select>
         {temFiltro ? <button type="button" className="dsp-link" onClick={() => set(FILTROS)}>Limpar filtros</button> : null}
       </div>
@@ -181,7 +253,7 @@ export default function EquipePainel({ dados, recarregar }) {
         <div className="dspa-selecao" role="status">
           <span>{selecao.size === 1 ? "1 atendente selecionado" : `${selecao.size} atendentes selecionados`}</span>
           <button type="button" className="dsp-btn dsp-btn--pequeno dsp-btn--fantasma" onClick={() => setSelecao(new Set())}>Limpar seleção</button>
-          <button type="button" className="dsp-btn dsp-btn--pequeno dsp-btn--primario" onClick={() => setLote(true)}>Aplicar configuração</button>
+          <button type="button" className="dsp-btn dsp-btn--pequeno dsp-btn--primario" onClick={() => setLote({ ids: [...selecao] })}>Aplicar configuração</button>
         </div>
       ) : null}
 
@@ -193,13 +265,13 @@ export default function EquipePainel({ dados, recarregar }) {
         </div>
       ) : (
         <div className="dspa-tabela-caixa">
-          <table className="dspa-tabela">
+          <table className="dspa-tabela dspa-tabela--equipe">
             <caption className="dspa-so-leitor">Disponibilidade dos atendentes</caption>
             <thead>
               <tr>
                 {podeGerenciar ? (
                   <th scope="col" className="dspa-col-check">
-                    <input type="checkbox" checked={todosVisiveis} onChange={alternarTodos} aria-label="Selecionar todos desta página" />
+                    <input type="checkbox" checked={todosVisiveis} onChange={alternarTodos} aria-label="Selecionar todos desta página" title="Selecionar para configurar vários de uma vez" />
                   </th>
                 ) : null}
                 {COLUNAS.map((c) => (
@@ -210,7 +282,7 @@ export default function EquipePainel({ dados, recarregar }) {
                     </button>
                   </th>
                 ))}
-                <th scope="col" className="dspa-col-acoes">Ações</th>
+                <th scope="col" className="dspa-col-acoes"><span className="dspa-so-leitor">Ações</span></th>
               </tr>
             </thead>
             <tbody>
@@ -225,31 +297,28 @@ export default function EquipePainel({ dados, recarregar }) {
                     <span className="dsp-avatar" style={{ background: getAvatarColor(i.nome) }} aria-hidden="true">{avatarInitials(i.nome) || "•"}</span>
                     <span className="dspa-nome">
                       <strong title={i.nome}>{i.nome}</strong>
-                      {i.bloqueado_gestor ? <small><IconLock size={11} stroke={2} aria-hidden="true" /> Definido pelo gestor</small> : null}
+                      <small>{i.departamentos.map((d) => d.nome).join(", ") || "Sem departamento"}{i.bloqueado_gestor ? <span className="dspa-trava" title="Só o gestor altera"><IconLock size={11} stroke={2} aria-hidden="true" /> Só o gestor altera</span> : null}</small>
                     </span>
                   </td>
-                  <td data-rotulo="Departamento">{i.departamentos.map((d) => d.nome).join(", ") || <span className="dspa-vazio-celula">Sem departamento</span>}</td>
-                  <td data-rotulo="Status"><StatusSelo tipo={i.status} rotulo={i.status_rotulo} cor={i.status_cor} /></td>
-                  <td data-rotulo="Almoço" className="dspa-num" title={i.proximo_almoco ? `Próximo: ${formatarRetorno(i.proximo_almoco.inicio, tz)}` : undefined}>{i.almoco_inicio || "—"}</td>
-                  <td data-rotulo="Retorno" className="dspa-num">{i.retorno_previsto ? formatarRetorno(i.retorno_previsto, tz) : i.sessao ? "Sem previsão" : "—"}</td>
-                  <td data-rotulo="Ativação">{i.modo === "automatico" ? "Automático" : "Manual"}{i.automacao_ativa ? "" : " (pausado)"}</td>
-                  <td data-rotulo="Resposta automática">{i.resposta_automatica ? "Ativada" : <span className="dspa-vazio-celula">Desativada</span>}</td>
-                  <td data-rotulo="Aguardando" className="dspa-num">{i.clientes_aguardando > 0 ? <strong>{i.clientes_aguardando}</strong> : "0"}</td>
+                  <td data-rotulo="Agora"><div className="dspa-celula"><StatusSelo tipo={i.status} rotulo={i.status_rotulo} cor={i.status_cor} />{situacao(i)}</div></td>
+                  <td data-rotulo="Horário de almoço"><div className="dspa-celula" title={i.proximo_almoco ? `Próximo: ${formatarQuando(i.proximo_almoco.inicio, tz, agora)}${i.proximo_almoco.adiado ? " (adiado)" : ""}` : undefined}>{almoco(i)}</div></td>
+                  <td data-rotulo="Aviso ao cliente"><div className="dspa-celula">{aviso(i)}</div></td>
+                  <td data-rotulo="Clientes esperando" className="dspa-num">{i.clientes_aguardando > 0 ? <strong className="dspa-espera">{i.clientes_aguardando}</strong> : <span className="dspa-vazio-celula">0</span>}</td>
                   <td className="dspa-col-acoes">
                     <span className="dspa-acoes">
                       {podeGerenciar && i.sessao ? (
-                        <button type="button" className="dsp-btn dsp-btn--icone dsp-btn--fantasma" onClick={() => setFinalizar(i)} aria-label={`Finalizar ausência de ${i.nome}`} title="Finalizar ausência">
-                          <IconPlayerStop size={17} stroke={1.8} aria-hidden="true" />
-                        </button>
-                      ) : null}
-                      {perms.historico ? (
-                        <button type="button" className="dsp-btn dsp-btn--icone dsp-btn--fantasma" onClick={() => setAuditando(i)} aria-label={`Auditoria de ${i.nome}`} title="Alterações e auditoria">
-                          <IconHistory size={17} stroke={1.8} aria-hidden="true" />
+                        <button type="button" className="dsp-btn dsp-btn--pequeno" onClick={() => setFinalizar(i)} aria-label={`Finalizar ausência de ${i.nome}`} title="O status volta para Disponível agora">
+                          Finalizar ausência
                         </button>
                       ) : null}
                       {podeGerenciar ? (
-                        <button type="button" className="dsp-btn dsp-btn--icone dsp-btn--fantasma" onClick={() => setEditando(i)} aria-label={`Configurar ${i.nome}`} title="Configurar">
-                          <IconEdit size={17} stroke={1.8} aria-hidden="true" />
+                        <button type="button" className="dsp-btn dsp-btn--pequeno" onClick={() => setEditando(i)} aria-label={`Configurar ${i.nome}`}>
+                          <IconSettings size={15} stroke={1.8} aria-hidden="true" /> Configurar
+                        </button>
+                      ) : null}
+                      {perms.historico ? (
+                        <button type="button" className="dsp-btn dsp-btn--icone dsp-btn--fantasma" onClick={() => setAuditando(i)} aria-label={`Auditoria de ${i.nome}`} title="Ver o que mudou e quem mudou">
+                          <IconHistory size={17} stroke={1.8} aria-hidden="true" />
                         </button>
                       ) : null}
                     </span>
@@ -273,10 +342,11 @@ export default function EquipePainel({ dados, recarregar }) {
       {auditando ? <AuditoriaDrawer atendente={auditando} tz={tz} onClose={() => setAuditando(null)} /> : null}
       {lote ? (
         <LoteModal
-          ids={[...selecao]}
-          onClose={() => setLote(false)}
+          ids={lote.ids}
+          inicial={lote.inicial}
+          onClose={() => setLote(null)}
           onAplicado={() => {
-            setLote(false);
+            setLote(null);
             setSelecao(new Set());
             void recarregar();
           }}

@@ -80,7 +80,7 @@ export default function DisponibilidadeTab() {
       <header className="dspa-topo">
         <div>
           <h2>Disponibilidade dos Atendentes</h2>
-          <p>Gerencie horários, pausas, respostas automáticas e acompanhe a disponibilidade da sua equipe em tempo real.</p>
+          <p>Quem está atendendo, quem saiu e o que o cliente recebe enquanto isso. Atualiza sozinho.</p>
         </div>
         {dados?.ativo ? <span className="dsp-selo dsp-cor--verde"><span className="dsp-selo-ponto" aria-hidden="true" /><span className="dsp-selo-texto">Smart Status ativo</span></span> : null}
         {dados && !dados.ativo ? <span className="dsp-selo dsp-cor--cinza"><span className="dsp-selo-ponto" aria-hidden="true" /><span className="dsp-selo-texto">Desativado</span></span> : null}
