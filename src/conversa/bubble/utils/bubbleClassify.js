@@ -271,8 +271,11 @@ export function classifyBubbleMessage(msg, mediaUrl = "", contactMeta) {
   // Sem URL não há player: a bolha cai no rótulo "🎤 Áudio" e precisa do meta inline, senão fica
   // sem horário nenhum.
   const hasInlineMetaClass =
-    inlineMeta && !isImg && !isVideo && !isSticker && (!isAudioOrVoice || !audioTemPlayer);
+    inlineMeta && !isImg && !isVideo && !isSticker && !isPixCard && (!isAudioOrVoice || !audioTemPlayer);
   const showFloatingMetaTime =
+    // Pix: o cartão não tem linha de texto onde embutir hora/tiques e ficava SEM nenhum dos dois —
+    // o atendente não via que a chave tinha parado em um tique (01/12/2026).
+    isPixCard ||
     (!inlineMeta || ((isImg || isSticker || isVideo) && !showCaption)) ||
     audioTemPlayer;
   const replyMeta = msg?.reply_meta || null;

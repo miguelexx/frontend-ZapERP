@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconCheck, IconCopy, IconKey } from "@tabler/icons-react";
+import { copyTextToClipboard } from "../../utils/conversaViewHelpers";
 
 /**
  * Bolha do cartão Pix enviado ao cliente (espelha o cartão nativo do WhatsApp com
@@ -7,34 +8,24 @@ import { IconCheck, IconCopy, IconKey } from "@tabler/icons-react";
  */
 export default function PixMessage({ pixMeta, texto, out }) {
   const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(copiedTimerRef.current), []);
   const pix = pixMeta && typeof pixMeta === "object" ? pixMeta : {};
   const chave = String(pix.chave_pix || "").trim();
   const nome = String(pix.nome_recebedor || "").trim();
   const tipoLabel = String(pix.tipo_label || "").trim();
   const extra = String(pix.mensagem_padrao || "").trim();
   const copyLabel = String(pix.copy_label || "Copiar chave Pix").trim();
+  // Forma que o banco registra (sem pontuação, telefone com +55): é a mesma que o cliente copia.
+  const chaveCopia = String(pix.chave_copia || chave).trim();
+  const emTexto = pix.enviado_como === "texto";
 
   const handleCopy = useCallback(async () => {
-    if (!chave) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(chave);
-      } else {
-        const ta = document.createElement("textarea");
-        ta.value = chave;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      /* silencioso: a chave continua visível no cartão */
-    }
-  }, [chave]);
+    if (!(await copyTextToClipboard(chaveCopia))) return; // a chave continua visível no cartão
+    setCopied(true);
+    clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => setCopied(false), 1800);
+  }, [chaveCopia]);
 
   if (!chave) {
     // Sem chave estruturada → mostra o texto puro (não quebra).
@@ -70,6 +61,14 @@ export default function PixMessage({ pixMeta, texto, out }) {
       </div>
 
       {extra ? <p className="wa-pixMsg-note">{extra}</p> : null}
+
+      {emTexto ? (
+        <p className="wa-pixMsg-note wa-pixMsg-note--texto">
+          {pix.reserva_de
+            ? "O cartão não chegou ao aparelho do cliente. A chave foi enviada também em texto."
+            : "Enviada ao cliente em texto."}
+        </p>
+      ) : null}
 
       <button
         type="button"

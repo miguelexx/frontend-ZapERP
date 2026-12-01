@@ -5996,6 +5996,19 @@ svg.wa-bubble-contactPersonIcon {
   color: rgba(11, 20, 26, 0.62);
 }
 [data-theme="dark"] .wa-pixMsg-note { color: rgba(255, 255, 255, 0.6); }
+.wa-pixMsg-note + .wa-pixMsg-note { margin-top: 6px; }
+.wa-pixMsg-note--texto { font-size: 12px; }
+.wa-pixMsg-copyBtn:focus-visible { outline: 2px solid #00a884; outline-offset: 2px; }
+
+/* Hora e tiques do cartão Pix numa linha própria, abaixo do cartão (não por cima dele). */
+.wa-messages .wa-bubble.wa-bubble:has(.wa-pixMsg) { padding: 5px 8px 25px; }
+
+/* Configurar Pix: aviso da chave e prévia do que o cliente recebe. */
+.wa-pixCfg-erro { margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: #d93025; }
+[data-theme="dark"] .wa-pixCfg-erro { color: #ff8a80; }
+.wa-pixCfg-dica { margin-top: 6px; font-size: 12.5px; line-height: 1.35; opacity: 0.72; overflow-wrap: anywhere; }
+.wa-pixCfg .wa-modal-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--ds-border, rgba(148, 163, 184, 0.28)); }
+.wa-pixCfg-contador { float: right; font-weight: 400; opacity: 0.6; font-variant-numeric: tabular-nums; }
 
 .wa-pixMsg-copyBtn {
   margin: 10px;

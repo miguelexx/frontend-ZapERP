@@ -1213,3 +1213,14 @@ Resumo das regras (detalhe e medições em
   vista (etiquetas, "digitando…"). Celular fica de fora (teclado/visualViewport).
 - `glideThreadToBottom`/`smoothScrollThreadToBottom` devolvem `null` quando terminam na hora
   (reduzir movimento); `maxStepPx` aceita função.
+
+## Pix (01/12/2026)
+
+- O cartão Pix não mostrava hora nem tiques (`inlineMeta` sem linha de texto onde embutir): agora usa a
+  meta flutuante, em linha própria (`isPixCard` em `bubbleClassify.js`).
+- Envio: `usePixConfig` posta direto (a configuração é lida no servidor). `pixActionBusy` é por
+  conversa. Falha do UltraMSG (`ok: true` + `status: erro`) e queda de rede aparecem como erro.
+- `reply_meta.pix.enviado_como === "texto"` / `reserva_de`: a bolha diz que a chave foi em texto.
+- `fetchPixConfigIfNeeded` devolve `false` em erro e `null` em "não configurado": não abrir o
+  formulário vazio em erro (salvar apagaria a chave existente).
+- Validação da chave em `utils/pixKey.js` (espelha o backend). E2E: `e2e/pix.spec.js`.

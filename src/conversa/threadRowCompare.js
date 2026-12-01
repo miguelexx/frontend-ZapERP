@@ -58,7 +58,9 @@ function structuredReplyMetaSig(rm) {
     rm.product ? pick(rm.product, "id", "product_id", "name") : "",
     rm.catalog ? pick(rm.catalog, "id", "title", "name") : "",
     rm.ad ? pick(rm.ad, "source_url", "sourceUrl", "title") : "",
-    rm.pix ? `${pick(rm.pix, "key", "chave")}:${pick(rm.pix, "type", "tipo")}` : "",
+    rm.pix
+      ? ["chave_pix", "tipo_chave", "nome_recebedor", "mensagem_padrao", "enviado_como"].map((k) => safeStr(rm.pix[k]).slice(0, 120)).join("\u0003")
+      : "",
     rm.whapi_triage && typeof rm.whapi_triage === "object"
       ? `${pick(rm.whapi_triage, "id", "step", "etapa")}:${Object.keys(rm.whapi_triage).length}`
       : "",

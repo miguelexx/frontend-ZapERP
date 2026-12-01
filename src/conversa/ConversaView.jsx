@@ -3990,7 +3990,9 @@ function ConversaViewBody() {
   );
 
   const handleComposerOpenPixConfig = useCallback(async () => {
-    await fetchPixConfigIfNeeded();
+    // Falhou ao ler a chave atual: não abre vazio (salvar apagaria a que existe). O aviso já saiu.
+    const config = await fetchPixConfigIfNeeded();
+    if (config === false || config === undefined) return;
     setPixModalOpen(true);
   }, [fetchPixConfigIfNeeded]);
 

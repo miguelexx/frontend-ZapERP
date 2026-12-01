@@ -23,12 +23,25 @@ export function usePixConfig({
   const [pixConfigLoading, setPixConfigLoading] = useState(false);
   const [pixConfigLoaded, setPixConfigLoaded] = useState(false);
   const [pixConfigSaving, setPixConfigSaving] = useState(false);
-  const [pixActionBusy, setPixActionBusy] = useState(false);
+  /*
+   * Por CONVERSA: um booleano único deixava "Enviando Pix..." travado na conversa seguinte
+   * enquanto o envio da anterior não terminava.
+   */
+  const [pixBusyConversas, setPixBusyConversas] = useState([]);
+  const pixActionBusy = conversaId != null && pixBusyConversas.includes(String(conversaId));
   const [pixTipoChave, setPixTipoChave] = useState("cpf");
   const [pixChave, setPixChave] = useState("");
   const [pixNomeRecebedor, setPixNomeRecebedor] = useState("");
   const [pixMensagemPadrao, setPixMensagemPadrao] = useState("");
   const { withImpl } = useLazyHookImpl(loadImpl, { showToast, label: "Pix" });
+
+  const setPixActionBusy = (busy) => {
+    const id = String(conversaId);
+    setPixBusyConversas((atual) => {
+      const sem = atual.filter((c) => c !== id);
+      return busy ? [...sem, id] : sem;
+    });
+  };
 
   const ctxRef = useRef(null);
   ctxRef.current = {
@@ -78,15 +91,15 @@ export function usePixConfig({
     composerRef.current?.closePanels?.();
     // Spinner + anti-duplo-clique já no clique; o corpo repete o guard com o snapshot
     // (busy=false) e devolve o flag no finally.
-    setPixActionBusy(true);
+    ctx.setPixActionBusy(true);
     const resultado = withImpl(
       (impl) => impl.handlePixMenuClick(ctx),
-      () => setPixActionBusy(false)
+      () => ctx.setPixActionBusy(false)
     );
     // `withImpl` devolve `undefined` SÍNCRONO quando outra ação do mesmo hook já está esperando o
     // chunk (gate) — e nesse caso não chama `onError`. Sem isto o botão Pix ficava "Enviando…"
     // desabilitado até remontar a conversa (ex.: abrir "Configurar Pix" e tocar "Pix" no 3G).
-    if (resultado === undefined) setPixActionBusy(false);
+    if (resultado === undefined) ctx.setPixActionBusy(false);
     return resultado;
   }, [composerRef, withImpl]);
 
