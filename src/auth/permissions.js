@@ -163,6 +163,12 @@ export function canCriarOrcamento(user) {
   return canPermissaoPontilhada("orcamentos.criar", user, ["supervisor", "atendente"]);
 }
 
+/** Follow-up Inteligente: módulo de orçamento ligado + `followup.ver`. */
+export function canVerFollowup(user) {
+  if (!canAcessarOrcamento(user)) return false;
+  return canPermissaoPontilhada("followup.ver", user, ["supervisor", "atendente"]);
+}
+
 /** Apenas admin pode acessar o módulo Disparo de Mensagens, e só se a empresa ativou Campanhas. */
 export function canAcessarDisparo(user) {
   if (user?.modulo_campanhas_ativo !== true) return false;

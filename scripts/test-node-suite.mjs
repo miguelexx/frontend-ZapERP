@@ -48,6 +48,7 @@ const tests = [
   "test-company-timezone.mjs",
   "test-ranking-gamificado.mjs",
   "test-smart-status.mjs",
+  "test-followup.mjs",
   "test-importar-clientes-helpers.mjs",
   "test-image-send-edit.mjs",
   "test-foto-mobile-pipeline.mjs",

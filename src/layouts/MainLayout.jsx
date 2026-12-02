@@ -38,6 +38,7 @@ import { useInternalChatNotifyStore, selectInternalChatUnreadTotal } from "../in
 import HelpDeskGlobalSocketBridge from "../helpdesk/HelpDeskGlobalSocketBridge";
 import RankingGlobalBridge from "../ranking/RankingGlobalBridge";
 import DisponibilidadeGlobalBridge from "../disponibilidade/DisponibilidadeGlobalBridge";
+import FollowupGlobalBridge from "../integracoes/followup/FollowupGlobalBridge";
 import { useHelpDeskNotifyStore, selectHelpDeskUnreadTotal } from "../helpdesk/helpDeskNotifyStore";
 import WhapiDisconnectedOverlay from "../components/WhapiDisconnectedOverlay";
 import ConnectionStatusBanner from "../components/ConnectionStatusBanner";
@@ -304,6 +305,7 @@ export default function MainLayout() {
       <HelpDeskGlobalSocketBridge />
       <RankingGlobalBridge />
       <DisponibilidadeGlobalBridge />
+      <FollowupGlobalBridge />
       <aside
         id="app-bottom-nav"
         className="sidebar sidebar--compact sidebar--v2"

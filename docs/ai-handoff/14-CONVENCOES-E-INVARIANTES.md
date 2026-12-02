@@ -831,3 +831,11 @@ multipart de `POST /chats/:id/arquivo`). Regras:
   `<body>` (o botão que o receberia está desabilitado). Sobra UM Voltar morto, com ou sem exclusão,
   quando uma notificação abre outra conversa por cima de uma já aberta (`MainLayout` faz `navigate`
   sem `replace`) ou depois de F5 com o painel do contato aberto (a entrada da camada fica sem dono).
+
+## Follow-up Inteligente (01/12/2026)
+
+- Tudo em `src/integracoes/followup/` (classes `fup-*`/`fupa-*`). A aba é lazy; fora dela só existe a `FollowupGlobalBridge`, e só para quem tem o módulo de orçamento.
+- Horários sempre no fuso da **empresa** (`useCompanyTimezone`), inclusive o que se digita ao reprogramar (`deInputs`).
+- A prévia da mensagem vem do servidor (`POST /followup/previa`): não existe segundo renderizador para divergir.
+- Estado/motivo novo no backend precisa de texto em `followupFormat.js`; `scripts/test-followup.mjs` falha se faltar.
+- Lista, thread, composer e scroll não participam. Backend: `docs/ai-handoff/45-FOLLOWUP-INTELIGENTE.md`.

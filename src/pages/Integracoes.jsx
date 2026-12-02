@@ -1,19 +1,24 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { IconFileInvoice, IconLayoutGrid, IconLock, IconPlugConnected } from "@tabler/icons-react";
+import { IconFileInvoice, IconLayoutGrid, IconLock, IconMessageForward, IconPlugConnected } from "@tabler/icons-react";
 import { useAuthStore } from "../auth/authStore";
 import { usePermissoesStore } from "../auth/permissoesStore";
-import { canAcessarOrcamento, isSupervisorOrAdmin } from "../auth/permissions";
+import { canAcessarOrcamento, canVerFollowup, isSupervisorOrAdmin } from "../auth/permissions";
+import { lazyWithRetry as lazy } from "../runtime/lazyWithRetry";
 import { consultarStatusErp, obterIntegracaoOrcamento } from "../api/wmOrcamentosService";
 import IcthusHero from "../integracoes/IcthusHero";
 import IntegracaoVisaoGeral from "../integracoes/IntegracaoVisaoGeral";
 import OrcamentosTab from "../integracoes/OrcamentosTab";
 import "../integracoes/integracoes.css";
 
+const FollowupTab = lazy(() => import("../integracoes/followup/FollowupTab"));
+
 const ABAS = [
   { id: "visao", rotulo: "Visão geral", icon: IconLayoutGrid },
   { id: "orcamentos", rotulo: "Orçamentos", icon: IconFileInvoice },
+  { id: "followup", rotulo: "Follow-up Inteligente", curto: "Follow-up", icon: IconMessageForward },
 ];
+const ABA_IDS = ABAS.map((a) => a.id);
 
 /**
  * Integrações — hoje com o Icthus (ERP) via API WM.
@@ -28,7 +33,10 @@ export default function Integracoes() {
   usePermissoesStore((s) => s.permissoes);
   const ativo = canAcessarOrcamento(user);
   const [params, setParams] = useSearchParams();
-  const aba = params.get("tab") === "orcamentos" ? "orcamentos" : "visao";
+  const podeFollowup = canVerFollowup(user);
+  const abas = podeFollowup || !ativo ? ABAS : ABAS.filter((a) => a.id !== "followup");
+  const pedida = params.get("tab");
+  const aba = ABA_IDS.includes(pedida) && (pedida !== "followup" || abas.some((a) => a.id === "followup")) ? pedida : "visao";
 
   const [integracao, setIntegracao] = useState(null);
   const [statusErp, setStatusErp] = useState(null);
@@ -114,7 +122,7 @@ export default function Integracoes() {
       <IcthusHero ativo={ativo} integracao={integracao} statusErp={statusErp} verificando={verificando} onVerificar={verificar} />
 
       <div className="intg-tabs" role="tablist" aria-label="Seções da integração" ref={abasRef}>
-        {ABAS.map(({ id, rotulo, icon: Icon }) => (
+        {abas.map(({ id, rotulo, curto, icon: Icon }) => (
           <button
             key={id}
             type="button"
@@ -126,11 +134,18 @@ export default function Integracoes() {
             onClick={() => trocarAba(id)}
           >
             <Icon size={17} stroke={1.9} />
-            {rotulo}
+            {curto ? (
+              <>
+                <span className="intg-tab-longo">{rotulo}</span>
+                <span className="intg-tab-curto" aria-hidden="true">{curto}</span>
+              </>
+            ) : (
+              rotulo
+            )}
             {id === "orcamentos" && ativo && integracao?.total_orcamentos_criados ? (
               <span className="intg-tab-count">{integracao.total_orcamentos_criados}</span>
             ) : null}
-            {id === "orcamentos" && !ativo ? <IconLock size={14} className="intg-tab-lock" /> : null}
+            {id !== "visao" && !ativo ? <IconLock size={14} className="intg-tab-lock" /> : null}
           </button>
         ))}
         <span className="intg-tabs-ink" style={{ transform: `translateX(${indicador.x}px)`, width: indicador.w }} aria-hidden="true" />
@@ -145,6 +160,10 @@ export default function Integracoes() {
       >
         {aba === "visao" ? (
           <IntegracaoVisaoGeral ativo={ativo} statusErp={statusErp} onIrParaOrcamentos={() => trocarAba("orcamentos")} outras={outras} />
+        ) : ativo && aba === "followup" ? (
+          <Suspense fallback={<div className="intg-card intg-state" aria-busy="true">Carregando…</div>}>
+            <FollowupTab onAbrirConversa={abrirConversa} />
+          </Suspense>
         ) : ativo ? (
           <OrcamentosTab podeVerEmpresa={podeVerEmpresa} onAbrirConversa={abrirConversa} />
         ) : (
@@ -152,8 +171,12 @@ export default function Integracoes() {
             <span className="intg-state-art" aria-hidden="true">
               <IconLock size={24} stroke={1.7} />
             </span>
-            <strong>Orçamentos aparecem aqui quando o Icthus estiver ativo</strong>
-            <p>Depois de ativada, esta aba mostra cada orçamento criado pelo atendimento, com valores, itens e quem fez.</p>
+            <strong>{aba === "followup" ? "O Follow-up Inteligente depende do Icthus ativo" : "Orçamentos aparecem aqui quando o Icthus estiver ativo"}</strong>
+            <p>
+              {aba === "followup"
+                ? "Depois de ativada, esta aba acompanha os orçamentos enviados e avisa quando o cliente responde."
+                : "Depois de ativada, esta aba mostra cada orçamento criado pelo atendimento, com valores, itens e quem fez."}
+            </p>
           </div>
         )}
       </div>

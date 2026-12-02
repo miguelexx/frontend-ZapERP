@@ -67,7 +67,10 @@ Daí decorre que:
 - **o título é truncado numa linha** (`--zs-m-title`) — nada de voltar a `-webkit-line-clamp: 2`;
 - cada sublinha (setor, empresa, atendente, nº, "encontrado por") mede `--zs-m-subline`, sem margens;
 - prévia e selo partilham a 2ª faixa; selo normal = 20px, selo com segunda linha
-  (cobrança, reaberta por falta, pagamento concluído) = 44px;
+  (cobrança, pagamento concluído) = 44px;
+- aviso ("Reaberta por falta de interação" / "Reaberto pelo cliente") tem faixa própria de
+  `--zs-m-extra-row` abaixo da prévia (01/12/2026): a regra é `avisoDoCard`, a mesma no JSX e no
+  estimador. Não volte a empilhá-lo no selo: cortava o rótulo e esmagava a prévia;
 - etiquetas e tags ocupam `--zs-m-extra-row` cada;
 - `modoSimples` desconta sublinhas, faixas extra e a pilha de selo — no modo simples o
   `StatusPill` sai mais cedo e desenha no máximo uma pílula, por isso a lista fica toda
@@ -638,6 +641,25 @@ Busca com termo continua global. Fechar a thread na UI continua ≠ encerrar.
 - **Chip Em atendimento inclui espera do cliente (CONFIRMADO 2026-09-16):** o chip **Aguardando cliente** saiu da toolbar (2026-09-09). A aba Em atendimento já listava essas rows (`aguardando_cliente_desde`, `status=aguardando_cliente` ou modo simples `cliente`); o número do chip **não** pode excluí-las — senão fica 0 com a lista cheia. GET `/chats/counts` usa a mesma regra da listagem (`status_atendimento=em_atendimento`, sem `exclude_aguardando_cliente`). `chatRowChipCountKeys` devolve `em_atendimento` **e** `aguardando_cliente` nessas rows (delta otimista do chip visível). O card continua com a etiqueta “Aguardando cliente”; o StatusPill omite “Em atendimento” quando há espera.
 
 - **refreshMinhaFila removido (CONFIRMADO 2026-09-02):** era código morto (nenhum call site). `load()` já busca a lista da aba (`fetchMinhaFilaChatsCompleto` quando a aba é Minha fila). O número do chip vem de `refreshChatFilterCounts` → GET `/chats/counts`. Os refreshers paralelos `refreshEmAtendimentoBadge` / `refreshAguardandoClienteBadge` / pagamentos / atraso / disparadas também foram removidos — não religar via `runAuxBadgeFetch`. `runAuxBadgeFetch` só coalese `chatCounts` e `supervisao`.
+
+## Como um card nasce do socket (CONFIRMADO 2026-12-01)
+
+**O payload do socket nunca é um card.** `conversa_reaberta` é a linha crua do banco e sai ANTES de o
+robô responder e de a mensagem ser gravada. Inserida direto, pintava telefone no lugar do nome, "Sem
+mensagens", a data de criação, sem foto nem etiqueta, no fim da lista.
+
+- `emitMinhaFilaOptimisticMutation` só pede `restoreMinhaFila` para linha que JÁ está na lista ou que
+  veio de GET (`linhaCompleta`). Quem insere é `addChatIfAuthorized(store, id, evento)`.
+- Eventos que chegam com o GET em voo ficam em `criarRegistroDeEventosDoCard` e entram por cima dele em
+  `combinarCardComEventos` (`socket/cardRealtimePolicy.js`, puro).
+- Sem mensagem e sem prévia o card espera (`cardEsperaAMensagem`). Com a prévia do backend nasce na
+  hora, e `ui_previa_pendente_ate` (45 s) impede que um GET que ainda não vê a mensagem o derrube.
+- O chip Minha fila, com a lista ao vivo, ALCANÇA o número de cards em vez de somar 1 (dava 4 com 3).
+- `conversa_reaberta` derruba a trava de encerramento de 90 s: o cliente que respondia logo depois de
+  o atendente finalizar não aparecia para ele.
+
+Testes: `scripts/test-card-realtime-policy.mjs`, `e2e/card-mensagem-recebida.spec.js` (filma cada
+quadro pintado do card; um quadro errado reprova).
 
 ## Melhorias anotadas (não alteradas)
 
