@@ -38,6 +38,22 @@ assert.equal(empate.destaque, "Ana, João e Maria dividiram o 1º lugar nesta se
 assert.equal(u.mensagemCampeao({ vencedores: [] }), null);
 assert.equal(u.rotuloAtendimentos(1), "1 atendimento");
 
+// --- transparência da contagem (regra de 02/12/2026) ---------------------------
+assert.equal(u.detalheAtendente({ total: 5, detalhe: { encerrados: 5, por_ausencia: 0 } }), "");
+assert.equal(u.detalheAtendente({ total: 5 }), "");
+assert.equal(u.detalheAtendente({ detalhe: { por_ausencia: 1 } }), "inclui 1 finalizado por ausência do cliente");
+assert.equal(u.detalheAtendente({ detalhe: { por_ausencia: 7 } }), "inclui 7 finalizados por ausência do cliente");
+assert.equal(u.resumoDesconsiderados({}), "");
+assert.equal(u.resumoDesconsiderados({ desconsiderados: { reencerramento: 0, sem_resposta: 0 } }), "");
+assert.equal(
+  u.resumoDesconsiderados({ finalizacoes_no_periodo: 225, desconsiderados: { reencerramento: 18, sem_resposta: 6 } }),
+  "225 finalizações na semana; não pontuaram: 18 reencerramentos da mesma conversa em menos de 30 min e 6 encerradas sem resposta de atendente."
+);
+assert.equal(
+  u.resumoDesconsiderados({ desconsiderados: { reencerramento: 1, sem_resposta: 0 } }),
+  "Não pontuaram: 1 reencerramento da mesma conversa em menos de 30 min."
+);
+
 // --- celebração: uma vez por pessoa, só recente e com vencedor ------------------
 const agora = Date.parse("2026-11-20T21:05:00Z");
 const ciclo = { id: 12, status: "encerrado", vencedores: [{ nome: "João" }], encerrado_em: "2026-11-20T21:00:30Z", fim: "2026-11-20T21:00:00Z" };

@@ -4269,6 +4269,7 @@ function ConversaViewBody() {
           canSincronizarProdutos={canSincronizarProdutos}
           showToast={showToast}
           queueComposerAppend={queueComposerAppend}
+          onArquivosDoOrcamento={handleIncomingFiles}
           addToGroupModal={addToGroupModal}
           addToGroupGrupos={addToGroupGrupos}
           addToGroupLoading={addToGroupLoading}

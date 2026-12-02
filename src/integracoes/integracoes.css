@@ -2051,6 +2051,18 @@
   display: none;
 }
 
+/*
+  Falha ao gerar o PDF: fica entre o conteúdo e o rodapé, colada no botão que a produziu — e
+  com o mesmo recuo lateral dele, para ler como parte da mesma barra, não como aviso solto.
+*/
+.intg-erro-rodape {
+  margin: 0;
+  padding: 10px 20px 0;
+  color: var(--intg-erro);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
 /* ---------------------------------------------------------------- Responsivo */
 
 @media (max-width: 1100px) {

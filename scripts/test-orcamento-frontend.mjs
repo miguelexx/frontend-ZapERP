@@ -1224,7 +1224,9 @@ const { prefillRascunho } = draft;
       htmlResultado.includes(formatMoedaOrcamento("3500.00")),
       "render resultado: o total é o da WM"
     );
-    assert(htmlResultado.includes("Enviar ao cliente"), "render resultado: a ação principal é enviar ao cliente");
+    // O rótulo virou "Enviar resumo" em 02/12 porque passou a haver DUAS saídas lado a lado
+    // (resumo em texto e PDF): "ao cliente" não distinguia mais nada — as duas vão ao cliente.
+    assert(htmlResultado.includes("Enviar resumo"), "render resultado: a ação principal é enviar o resumo");
     assert(htmlResultado.includes("Copiar resumo"), "render resultado: dá para copiar o resumo");
     assert(htmlResultado.includes("Fechar"), "render resultado: dá para fechar");
     assert(/Orçamento: 123456/.test(htmlResultado), "render resultado: o resumo mostra o número ao atendente");
@@ -1238,9 +1240,62 @@ const { prefillRascunho } = draft;
     );
     // Sem `onEnviarAoCliente` o envio não é oferecido como disponível — e nunca é automático.
     assert(
-      /Enviar ao cliente<\/button>/.test(htmlResultado) && /disabled/.test(htmlResultado),
+      /Enviar resumo<\/button>/.test(htmlResultado) && /disabled/.test(htmlResultado),
       "render resultado: sem o envio da Sessão 6, o botão fica desabilitado"
     );
+    // Sem `onEnviarArquivo` (orçamento sem conversa) o botão de PDF nem é montado: botão morto
+    // numa tela de venda é pior que botão ausente.
+    assert(
+      !htmlResultado.includes("Enviar PDF"),
+      "render resultado: sem caminho de arquivo, o botão de PDF não existe"
+    );
+
+    /* ---- Resultado: o orçamento em ARQUIVO (02/12) ---- */
+    {
+      const OP_ID = "11111111-2222-4333-8444-555555555555";
+      const comArquivo = render(Componentes.Resultado, {
+        resultado: RESULTADO_WM,
+        operacaoId: OP_ID,
+        onEnviarAoCliente: () => {},
+        onEnviarArquivo: () => {},
+      });
+      assert(
+        /Enviar PDF<\/button>/.test(comArquivo),
+        "render resultado: com caminho de arquivo, o PDF é oferecido ao lado do resumo"
+      );
+      assert(
+        !/wa-orc-btnArquivo"[^>]*disabled/.test(comArquivo),
+        "render resultado: com operação e caminho de arquivo, o botão de PDF habilita"
+      );
+      // O id da operação é usado na URL do PDF e NUNCA impresso (cabeçalho do componente).
+      assert(
+        !comArquivo.includes(OP_ID),
+        "render resultado: o id da operação não aparece na tela nem quando serve para o PDF"
+      );
+
+      // Sem id não há o que pedir ao servidor: o botão aparece, mas desabilitado — some seria
+      // pior, porque o atendente procuraria uma ação que ele viu existir em outro orçamento.
+      const semId = render(Componentes.Resultado, {
+        resultado: RESULTADO_WM,
+        onEnviarAoCliente: () => {},
+        onEnviarArquivo: () => {},
+      });
+      assert(
+        /wa-orc-btnArquivo"[^>]*disabled/.test(semId),
+        "render resultado: sem id de operação, o botão de PDF fica desabilitado"
+      );
+
+      // Avulso (balcão): não há conversa para receber anexo — o mesmo arquivo vira download.
+      const avulso = render(Componentes.Resultado, {
+        resultado: RESULTADO_WM,
+        operacaoId: OP_ID,
+        avulso: true,
+      });
+      assert(
+        avulso.includes("Baixar PDF") && !avulso.includes("Enviar PDF"),
+        "render resultado avulso: o arquivo é para baixar, não para anexar"
+      );
+    }
 
     const htmlIdempotente = render(Componentes.Resultado, { resultado: RESULTADO_WM, jaEstavaCriado: true });
     assert(/já estava criado/i.test(htmlIdempotente), "render resultado: estado local pode dizer 'já estava criado'");
@@ -1263,8 +1318,8 @@ const { prefillRascunho } = draft;
       onEnviarAoCliente: () => {},
     });
     assert(
-      /Enviar ao cliente<\/button>/.test(htmlComEnvio) &&
-        !/wa-orc-btnPrincipal"[^>]*disabled[^>]*>\s*Enviar ao cliente/.test(htmlComEnvio),
+      /Enviar resumo<\/button>/.test(htmlComEnvio) &&
+        !/wa-orc-btnPrincipal"[^>]*disabled[^>]*>\s*Enviar resumo/.test(htmlComEnvio),
       "render resultado: com `onEnviarAoCliente` o botão habilita"
     );
     assert(

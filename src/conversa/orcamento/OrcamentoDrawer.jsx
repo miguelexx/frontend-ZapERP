@@ -248,6 +248,11 @@ export default function OrcamentoDrawer({
   userId,
   clienteNomeSugerido = "",
   onEnviarAoCliente,
+  /**
+   * Recebe o PDF do orçamento como `File` e o coloca no composer (anexo pendente). Ausente —
+   * orçamento avulso, sem conversa — a tela de resultado oferece baixar em vez de enviar.
+   */
+  onEnviarArquivo,
 }) {
   /*
     Celular: muda a ÁRVORE, não só o tamanho (ver `useOrcamentoMobile`). E, com o teclado aberto,
@@ -687,6 +692,9 @@ export default function OrcamentoDrawer({
     try {
       const data = await confirmarOrcamento(preparacaoId);
       setResultadoOperacao({
+        // O id da operação é o que o PDF usa: o arquivo é remontado NO SERVIDOR a partir do que
+        // ficou gravado, então a tela só precisa saber de qual orçamento está falando.
+        operacaoId: data?.operacao_id ?? null,
         resultado: data?.resultado ?? null,
         // Os itens do resumo saem da prévia que acabou de ser confirmada — o `200` da criação
         // não os traz (§10). É o mesmo conjunto que virou `payload_hash` no servidor.
@@ -729,6 +737,23 @@ export default function OrcamentoDrawer({
       onClose?.();
     },
     [onEnviarAoCliente, onClose]
+  );
+
+  /**
+   * O PDF segue a MESMA regra do texto: o drawer não envia nada.
+   *
+   * Ele entrega o arquivo ao composer — onde ele aparece como anexo pendente, com a pré-visualização
+   * de sempre — e fecha. Quem aperta enviar é o atendente, no mesmo botão de qualquer outra
+   * mensagem. É o que mantém de pé a separação da Sessão 6: criar no ERP e mandar ao cliente
+   * são duas decisões, e falhar no WhatsApp não encosta no orçamento, que já está criado.
+   */
+  const enviarArquivoAoCliente = useCallback(
+    (arquivo) => {
+      if (typeof onEnviarArquivo !== "function" || !arquivo) return;
+      onEnviarArquivo(arquivo);
+      onClose?.();
+    },
+    [onEnviarArquivo, onClose]
   );
 
   const voltarAoFormulario = useCallback(() => {
@@ -888,8 +913,10 @@ export default function OrcamentoDrawer({
           <OrcamentoResultado
             resultado={resultadoOperacao?.resultado}
             previa={resultadoOperacao?.previa}
+            operacaoId={resultadoOperacao?.operacaoId}
             jaEstavaCriado={resultadoOperacao?.jaEstavaCriado === true}
             onEnviarAoCliente={typeof onEnviarAoCliente === "function" ? enviarAoCliente : undefined}
+            onEnviarArquivo={typeof onEnviarArquivo === "function" ? enviarArquivoAoCliente : undefined}
             onFechar={onClose}
             avulso={avulso}
           />

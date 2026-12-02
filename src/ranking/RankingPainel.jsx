@@ -6,11 +6,13 @@ import { useAuthStore } from "../auth/authStore";
 import { getRankingAtual } from "../api/rankingService";
 import { useRankingStore } from "./rankingStore";
 import {
+  detalheAtendente,
   formatarDataHora,
   formatarPeriodo,
   formatarTempoRestante,
   juntarNomes,
   medalhaDaPosicao,
+  resumoDesconsiderados,
   rotuloAtendimentos,
 } from "./rankingUtils";
 import "./ranking.css";
@@ -79,6 +81,7 @@ function Podio({ itens, meuId }) {
             <span className="rk-podio-total">
               <strong>{item.total}</strong> {item.total === 1 ? "atendimento" : "atendimentos"}
             </span>
+            {detalheAtendente(item) ? <span className="rk-detalhe">{detalheAtendente(item)}</span> : null}
             <span className="rk-podio-posicao">{item.posicao}º lugar</span>
           </li>
         );
@@ -106,8 +109,11 @@ function ListaClassificacao({ itens, meuId, maxTotal }) {
               <span className="rk-barra" aria-hidden>
                 <span style={{ width: `${pct}%` }} />
               </span>
+              {detalheAtendente(item) ? <span className="rk-detalhe">{detalheAtendente(item)}</span> : null}
             </span>
-            <span className="rk-lista-total">{item.total}</span>
+            <span className="rk-lista-total" aria-label={rotuloAtendimentos(item.total)}>
+              {item.total}
+            </span>
           </li>
         );
       })}
@@ -293,8 +299,12 @@ export default function RankingPainel() {
           </div>
         )}
         <p className="rk-rodape">
-          Conta cada atendimento finalizado por você — a mesma regra de “Finalizadas” da Supervisão. Mensagens
-          não contam. Empates dividem a posição.
+          Conta cada atendimento finalizado em que você respondeu o cliente — também quando o sistema finaliza
+          por ausência do cliente. Reencerrar a mesma conversa em menos de 30 min conta uma vez só; encerrar sem
+          responder não conta. Empates dividem a posição.
+          {resumoDesconsiderados(dados) ? (
+            <span className="rk-rodape-apuracao">{resumoDesconsiderados(dados)}</span>
+          ) : null}
         </p>
       </section>
 

@@ -365,6 +365,43 @@ export async function obterOrcamento(operacaoId) {
   return data;
 }
 
+/**
+ * `GET /api/orcamentos/:operacaoId/pdf` — o orçamento em arquivo.
+ *
+ * Devolve `{ blob, nome }`. O nome vem do `Content-Disposition` do servidor (é ele quem sabe o
+ * número do orçamento); sem o cabeçalho — proxy que o remove, navegador que o esconde — cai
+ * num nome genérico em vez de falhar: o arquivo certo com nome feio é melhor que nenhum.
+ *
+ * ⚠️ `responseType: "blob"` TAMBÉM transforma a resposta de ERRO em Blob, e aí o envelope
+ * `{ ok:false, codigo, mensagem }` chegaria a `extrairErroOrcamento` como binário — a tela
+ * mostraria "sem resposta" em cima de um 409 que tinha uma frase pronta. Por isso o corpo de
+ * erro é relido como texto e devolvido ao lugar de onde o extrator o lê, antes de propagar.
+ */
+export async function baixarPdfOrcamento(operacaoId, { signal } = {}) {
+  const url = `${BASE}/${encodeURIComponent(operacaoId)}/pdf`;
+  try {
+    const resposta = await api.get(
+      url,
+      configFor(url, { responseType: "blob", ...(signal ? { signal } : {}) })
+    );
+    const disposicao = String(resposta?.headers?.["content-disposition"] || "");
+    const casado = /filename="?([^";]+)"?/i.exec(disposicao);
+    const nome = textoUtil(casado?.[1]) || "orcamento.pdf";
+    return { blob: resposta.data, nome };
+  } catch (err) {
+    const corpo = err?.response?.data;
+    if (corpo && typeof corpo.text === "function") {
+      try {
+        err.response.data = JSON.parse(await corpo.text());
+      } catch {
+        // Corpo que não é JSON (HTML de proxy, resposta vazia): deixa como veio e o extrator
+        // cai no ramo de transporte, que é exatamente o que este caso é.
+      }
+    }
+    throw err;
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * Página de Integrações — só leitura do nosso banco, não fala com a WM
  * ------------------------------------------------------------------ */

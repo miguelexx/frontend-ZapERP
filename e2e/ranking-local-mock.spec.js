@@ -39,9 +39,9 @@ function rankingAtual({ ativo = true, ultimo = cicloEncerrado(), eu = 2 } = {}) 
   if (!ativo) return { ativo: false, agora: new Date().toISOString() };
   const classificacao = [
     { usuario_id: 3, nome: "João", total: 87, posicao: 1 },
-    { usuario_id: 2, nome: "Maria", total: 74, posicao: 2 },
+    { usuario_id: 2, nome: "Maria", total: 74, posicao: 2, detalhe: { encerrados: 71, por_ausencia: 3 } },
     { usuario_id: 4, nome: "Pedro", total: 61, posicao: 3 },
-    { usuario_id: 5, nome: "Ana", total: 49, posicao: 4 },
+    { usuario_id: 5, nome: "Ana", total: 49, posicao: 4, detalhe: { encerrados: 48, por_ausencia: 1 } },
     { usuario_id: 6, nome: "Bruno", total: 12, posicao: 5 },
   ];
   const minha = classificacao.find((c) => c.usuario_id === eu);
@@ -64,6 +64,8 @@ function rankingAtual({ ativo = true, ultimo = cicloEncerrado(), eu = 2 } = {}) 
     classificacao,
     lideres: [classificacao[0]],
     total_atendimentos: 283,
+    finalizacoes_no_periodo: 307,
+    desconsiderados: { reencerramento: 18, sem_resposta: 6 },
     eu: { usuario_id: eu, posicao: minha?.posicao ?? null, total: minha?.total ?? 0 },
   };
 }
@@ -129,6 +131,14 @@ test("aba Ranking do IA / Bot: pódio, você destacado, contagem regressiva e ce
   await expect(page.locator(".rk-contagem")).toHaveText(/\dd \dh \d+min/);
   await expect(page.getByText("Próxima premiação: sexta-feira, às 18h")).toBeVisible();
   await expect(page.getByRole("list", { name: "Demais colocados" }).locator("li")).toHaveCount(2);
+  // Transparência da contagem (regra de 02/12/2026): detalhe por ausência e o que não pontuou.
+  await expect(page.locator(".rk-podio-card.is-eu .rk-detalhe")).toHaveText("inclui 3 finalizados por ausência do cliente");
+  await expect(page.getByRole("list", { name: "Demais colocados" }).locator(".rk-detalhe")).toHaveText([
+    "inclui 1 finalizado por ausência do cliente",
+  ]);
+  await expect(page.locator(".rk-rodape-apuracao")).toHaveText(
+    "307 finalizações na semana; não pontuaram: 18 reencerramentos da mesma conversa em menos de 30 min e 6 encerradas sem resposta de atendente."
+  );
 
   // Celebração do campeão (ponte global carrega o resumo ~4s após o boot)
   const dialog = page.getByRole("dialog", { name: /Temos um campeão!/ });
@@ -140,6 +150,7 @@ test("aba Ranking do IA / Bot: pódio, você destacado, contagem regressiva e ce
   await dialog.getByRole("button", { name: "Fechar" }).click();
   await expect(dialog).toBeHidden();
   await page.screenshot({ path: resolve(SHOTS, `ranking-${info.project.name}.png`) });
+  await page.locator(".rk-painel").first().screenshot({ path: resolve(SHOTS, `classificacao-${info.project.name}.png`) });
 
   // Recarregar não mostra de novo (uma vez por pessoa por ciclo)
   await page.reload();

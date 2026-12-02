@@ -1633,6 +1633,47 @@
   desabilitado e ficava indistinguível de si mesma desligada — a atendente não sabia se podia
   calcular. Agora: cheia e com sombra quando dá para seguir, lisa e sem relevo quando não dá.
 */
+/*
+  "Enviar PDF" — secundária DE CONTORNO, ao lado da principal.
+  Ela não é uma etapa do mesmo caminho: é a outra escolha do atendente (papel em vez de texto),
+  e por isso precisa ser vista, não descoberta. Também não pode competir com o "Enviar resumo":
+  mesma altura e mesmo raio, mas contorno em vez de preenchimento — a hierarquia fica na
+  superfície, não no tamanho.
+*/
+.wa-orc-btnArquivo.wa-btn-ghost {
+  min-height: 42px;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--wa-green) 42%, transparent);
+  border-radius: var(--orc-raio-controle);
+  background: transparent;
+  color: color-mix(in srgb, var(--wa-green) 80%, #000);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-theme="dark"] .wa-orc-btnArquivo.wa-btn-ghost {
+  color: var(--wa-green);
+}
+
+.wa-orc-btnArquivo.wa-btn-ghost:hover:not(:disabled) {
+  border-color: var(--wa-green);
+  background: color-mix(in srgb, var(--wa-green) 9%, transparent);
+}
+
+.wa-orc-btnArquivo.wa-btn-ghost:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--wa-green) 55%, transparent);
+  outline-offset: 2px;
+}
+
+/*
+  Erro do arquivo: fica ENTRE o corpo e o rodapé, colado nos botões que o produziram. Não é
+  `position: sticky` — é irmão do rodapé, como ele, e por isso não empurra nem cobre a lista.
+*/
+.wa-orc-erroRodape {
+  flex: 0 0 auto;
+  padding: 6px 0 0;
+}
+
 .wa-orc-btnPrincipal {
   min-width: 132px;
   min-height: 42px;
@@ -2304,13 +2345,40 @@
     min-height: 48px;
   }
 
+  /*
+    Resultado com DUAS saídas ("Enviar PDF" e "Enviar resumo") não cabe numa linha de 375px
+    junto das secundárias. O rodapé quebra, e a quebra segue a ordem do DOM — secundárias em
+    cima, as duas de enviar embaixo, lado a lado. Ordem visual igual à ordem de foco, e as duas
+    ações que importam ficam na faixa do polegar.
+  */
+  .wa-orc-foot {
+    flex-wrap: wrap;
+  }
+
+  .wa-orc-foot .wa-orc-acoes {
+    flex: 1 1 100%;
+  }
+
+  .wa-orc-btnArquivo.wa-btn-ghost {
+    flex: 1 1 45%;
+    min-width: 0;
+    min-height: 48px;
+  }
+
   /* Em tela estreita o botão ocupa a largura toda: o `min-width` do rótulo longo passaria do
      viewport de 390px e empurraria o rodapé. */
   .wa-orc-btnConfirmar {
     min-width: 0;
   }
 
+  /*
+    As secundárias andam JUNTAS, à esquerda — não espalhadas pela largura.
+    Espalhadas, "Fechar" encostava na borda direita, exatamente acima do "Enviar resumo": o
+    dedo que erra o envio por 8px fecha o drawer, e com ele somem o resumo e o botão do PDF
+    (o orçamento continua criado no ERP, mas o atendente tem de reabrir e procurar). Além
+    disso, duas ações do mesmo peso em cantos opostos não leem como grupo.
+  */
   .wa-orc-acoes {
-    justify-content: space-between;
+    justify-content: flex-start;
   }
 }

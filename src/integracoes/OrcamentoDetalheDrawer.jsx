@@ -10,7 +10,9 @@ import {
   IconSend,
   IconFilePlus,
   IconAlertTriangle,
+  IconFileDownload,
 } from "@tabler/icons-react";
+import { baixarPdfOrcamento, extrairErroOrcamento } from "../api/wmOrcamentosService";
 import {
   corDoNome,
   formatDataHora,
@@ -33,6 +35,13 @@ const TEXTO_ESTADO = {
 /** Painel lateral (bottom sheet no celular) com os itens, totais e a linha do tempo. */
 export default function OrcamentoDetalheDrawer({ orcamento, onFechar, onAbrirConversa }) {
   const [copiado, setCopiado] = useState(false);
+  /*
+    O PDF aqui é a segunda vida do arquivo: o orçamento de ontem vira papel de novo sem
+    ninguém refazer nada. O servidor o remonta do que está gravado, então é o MESMO documento
+    que o cliente recebeu na hora — e não uma reconstrução a partir desta tela.
+  */
+  const [baixandoPdf, setBaixandoPdf] = useState(false);
+  const [erroPdf, setErroPdf] = useState("");
   const painelRef = useRef(null);
   const aberto = Boolean(orcamento);
 
@@ -53,6 +62,32 @@ export default function OrcamentoDetalheDrawer({ orcamento, onFechar, onAbrirCon
   }, [aberto, onFechar]);
 
   useEffect(() => setCopiado(false), [orcamento?.operacao_id]);
+  // Trocar de orçamento no painel não pode carregar o erro do anterior.
+  useEffect(() => setErroPdf(""), [orcamento?.operacao_id]);
+
+  const baixarPdf = async () => {
+    const id = orcamento?.operacao_id;
+    if (!id || baixandoPdf) return;
+    setBaixandoPdf(true);
+    setErroPdf("");
+    let url = "";
+    try {
+      const { blob, nome } = await baixarPdfOrcamento(id);
+      url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      const { mensagem, cancelado } = extrairErroOrcamento(err);
+      if (!cancelado) setErroPdf(mensagem || "Não foi possível gerar o arquivo agora.");
+    } finally {
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBaixandoPdf(false);
+    }
+  };
 
   if (!orcamento) return null;
   const o = orcamento;
@@ -206,11 +241,32 @@ export default function OrcamentoDetalheDrawer({ orcamento, onFechar, onAbrirCon
           </section>
         </div>
 
+        {erroPdf ? (
+          <p className="intg-erro-rodape" role="alert">
+            {erroPdf}
+          </p>
+        ) : null}
+
         <footer className="intg-drawer-foot">
           {o.numero_erp ? (
             <button type="button" className="intg-btn intg-btn--ghost" onClick={copiar}>
               {copiado ? <IconCheck size={16} /> : <IconCopy size={16} />}
               {copiado ? "Copiado" : "Copiar número"}
+            </button>
+          ) : null}
+          {/*
+            Só para orçamento GRAVADO — é a mesma regra do servidor, e oferecer o botão nos
+            outros estados seria convidar a atendente a um 409. Em `INCERTO`, em especial, não
+            existe arquivo de propósito: o orçamento pode não existir no Icthus.
+          */}
+          {o.estado === "CRIADO" ? (
+            <button
+              type="button"
+              className="intg-btn intg-btn--ghost"
+              onClick={baixarPdf}
+              disabled={baixandoPdf}
+            >
+              <IconFileDownload size={16} /> {baixandoPdf ? "Gerando…" : "Baixar PDF"}
             </button>
           ) : null}
           {o.conversa_id ? (

@@ -98,6 +98,32 @@ export function rotuloAtendimentos(total) {
   return `${n} ${n === 1 ? "atendimento" : "atendimentos"}`;
 }
 
+/**
+ * Detalhe de um atendente: quantos vieram de finalização automática por ausência do cliente.
+ * "" quando não há nenhum (ou backend antigo sem `detalhe`).
+ */
+export function detalheAtendente(item) {
+  const aus = Number(item?.detalhe?.por_ausencia) || 0;
+  if (aus <= 0) return "";
+  return aus === 1 ? "inclui 1 finalizado por ausência do cliente" : `inclui ${aus} finalizados por ausência do cliente`;
+}
+
+/**
+ * Transparência da apuração: finalizações do período que NÃO viraram ponto, e por quê.
+ * "" quando nada foi desconsiderado (ou backend antigo sem os campos).
+ */
+export function resumoDesconsiderados(dados) {
+  const re = Number(dados?.desconsiderados?.reencerramento) || 0;
+  const sem = Number(dados?.desconsiderados?.sem_resposta) || 0;
+  if (re + sem <= 0) return "";
+  const partes = [];
+  if (re > 0) partes.push(`${re} ${re === 1 ? "reencerramento" : "reencerramentos"} da mesma conversa em menos de 30 min`);
+  if (sem > 0) partes.push(`${sem} ${sem === 1 ? "encerrada" : "encerradas"} sem resposta de atendente`);
+  const total = Number(dados?.finalizacoes_no_periodo) || 0;
+  const prefixo = total > 0 ? `${total} finalizações na semana; não pontuaram: ` : "Não pontuaram: ";
+  return `${prefixo}${juntarNomes(partes)}.`;
+}
+
 /** Texto do anúncio. Empate = todos reconhecidos, sem desempate. */
 export function mensagemCampeao(ciclo) {
   const vencedores = Array.isArray(ciclo?.vencedores) ? ciclo.vencedores : [];

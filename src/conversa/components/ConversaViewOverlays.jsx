@@ -177,6 +177,8 @@ function ConversaViewOverlays({
   canSincronizarProdutos,
   showToast,
   queueComposerAppend,
+  /** `handleIncomingFiles` da conversa — é por ela que o PDF do orçamento vira anexo pendente. */
+  onArquivosDoOrcamento,
   addToGroupModal,
   addToGroupGrupos,
   addToGroupLoading,
@@ -425,6 +427,18 @@ function ConversaViewOverlays({
               de envio — e, por isso, falha de envio não tem como mexer no orçamento criado.
             */
             onEnviarAoCliente={(texto) => queueComposerAppend(texto)}
+            /*
+              E o PDF entra pela MESMA porta de qualquer arquivo da conversa
+              (`handleIncomingFiles`, a de arrastar-e-soltar e colar): vira anexo pendente, com
+              a pré-visualização e as guardas que já existem — tipo bloqueado, tamanho, conversa
+              não assumida. Um caminho de envio novo só para o orçamento seria outro lugar para
+              essas regras ficarem desatualizadas.
+            */
+            onEnviarArquivo={
+              typeof onArquivosDoOrcamento === "function"
+                ? (arquivo) => onArquivosDoOrcamento([arquivo])
+                : undefined
+            }
           />
         </Suspense>
       ) : null}

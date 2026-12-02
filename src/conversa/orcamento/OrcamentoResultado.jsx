@@ -38,8 +38,25 @@
  * Falha no envio do WhatsApp **não** recria orçamento: esta tela não conhece a criação, e o
  * texto fica disponível para tentar de novo quantas vezes for preciso.
  *
+ * ────────────────────────────────────────────────────────────────────────────
+ * O PDF SEGUE EXATAMENTE A MESMA REGRA (02/12/2026)
+ * ────────────────────────────────────────────────────────────────────────────
+ * "Enviar PDF" baixa o arquivo do NOSSO backend (`GET /orcamentos/:id/pdf`, que o remonta do
+ * que ficou gravado) e o entrega ao composer como anexo pendente. Nada é enviado aqui: o
+ * atendente vê a pré-visualização e aperta enviar, como em qualquer outro arquivo.
+ *
+ * Por que o arquivo não é montado no navegador: o papel que vai ao cliente tem de bater com o
+ * que o ERP confirmou, e isso está gravado no servidor — não no estado desta tela, que morre
+ * num F5. Gerando lá, o mesmo orçamento imprime igual hoje, depois do F5 e no mês que vem,
+ * inclusive a partir do histórico.
+ *
+ * No AVULSO (balcão, sem conversa) não há composer para receber anexo: ali o mesmo arquivo é
+ * oferecido para BAIXAR. É a mesma régua do "Enviar ao cliente", que também vira "Copiar
+ * resumo" quando não há para onde enviar.
+ *
  * ⚠️ Nunca exibir aqui: `comando_id`, `operacao_id`, `preparacao_id`, `RESULTADO_INCERTO`,
- * `requestId` ou status HTTP.
+ * `requestId` ou status HTTP. O `operacaoId` entra como PROP porque o PDF é pedido por ele —
+ * ele é usado na URL e nunca impresso na tela.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -49,12 +66,17 @@ import {
   montarResumoOrcamento,
 } from "./orcamentoViewModel";
 import { SEM_VALOR } from "./orcamentoFormat";
+import { baixarPdfOrcamento, extrairErroOrcamento } from "../../api/wmOrcamentosService";
 
 export default function OrcamentoResultado({
   resultado,
   previa = null,
+  /** Id da operação — entra só na URL do PDF; nunca aparece na tela (ver cabeçalho). */
+  operacaoId = null,
   jaEstavaCriado = false,
   onEnviarAoCliente,
+  /** Recebe o PDF como `File` para o composer. Ausente = não há conversa; a tela oferece baixar. */
+  onEnviarArquivo,
   onFechar,
   enviando = false,
   /**
@@ -84,6 +106,79 @@ export default function OrcamentoResultado({
 
   const [copiado, setCopiado] = useState(false);
   const timerRef = useRef(null);
+
+  /*
+    O PDF: um pedido por vez, e o erro fica NESTA tela.
+    `pdfEmCurso` serve de trava de duplo toque — o arquivo é barato, mas dois toques abririam
+    dois downloads e o segundo chegaria depois do drawer já ter fechado.
+  */
+  const [pdfEmCurso, setPdfEmCurso] = useState(false);
+  const [erroPdf, setErroPdf] = useState("");
+  const montadoRef = useRef(true);
+  useEffect(
+    () => () => {
+      montadoRef.current = false;
+    },
+    []
+  );
+
+  const pedirPdf = useCallback(async () => {
+    if (!operacaoId) return null;
+    const { blob, nome } = await baixarPdfOrcamento(operacaoId);
+    return { blob, nome };
+  }, [operacaoId]);
+
+  /** Entrega o PDF ao composer, como anexo pendente. Quem envia é o atendente. */
+  const enviarPdf = useCallback(async () => {
+    if (pdfEmCurso || typeof onEnviarArquivo !== "function") return;
+    setPdfEmCurso(true);
+    setErroPdf("");
+    try {
+      const arquivo = await pedirPdf();
+      if (!arquivo) return;
+      // `File` e não `Blob`: o composer mostra o NOME do anexo, e é esse nome que o cliente vê
+      // no WhatsApp. Um Blob viraria "blob" na bolha.
+      onEnviarArquivo(
+        new File([arquivo.blob], arquivo.nome, { type: "application/pdf" })
+      );
+    } catch (err) {
+      const { mensagem, cancelado } = extrairErroOrcamento(err);
+      if (cancelado) return;
+      if (montadoRef.current) setErroPdf(mensagem || "Não foi possível gerar o arquivo agora.");
+    } finally {
+      if (montadoRef.current) setPdfEmCurso(false);
+    }
+  }, [pdfEmCurso, onEnviarArquivo, pedirPdf]);
+
+  /** Avulso: sem conversa para receber anexo, o arquivo vai para o computador do atendente. */
+  const baixarPdf = useCallback(async () => {
+    if (pdfEmCurso) return;
+    setPdfEmCurso(true);
+    setErroPdf("");
+    let url = "";
+    try {
+      const arquivo = await pedirPdf();
+      if (!arquivo) return;
+      url = URL.createObjectURL(arquivo.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = arquivo.nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      const { mensagem, cancelado } = extrairErroOrcamento(err);
+      if (cancelado) return;
+      if (montadoRef.current) setErroPdf(mensagem || "Não foi possível gerar o arquivo agora.");
+    } finally {
+      // O download já começou quando o clique sintético retorna; soltar a URL depois de um
+      // quadro evita cancelá-lo em navegador que lê o href de forma assíncrona.
+      if (url) setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (montadoRef.current) setPdfEmCurso(false);
+    }
+  }, [pdfEmCurso, pedirPdf]);
+
+  const pdfIndisponivel = !operacaoId;
 
   useEffect(
     () => () => {
@@ -192,11 +287,33 @@ export default function OrcamentoResultado({
           )}
         </section>
       </div>
+      {/*
+        O erro do PDF vive no rodapé, colado nos botões que o produzem — e não no corpo, que
+        rola e pode estar longe do dedo que acabou de tocar.
+      */}
+      {erroPdf ? (
+        <p className="wa-orc-item-erro wa-orc-erroRodape" role="alert">
+          {erroPdf}
+        </p>
+      ) : null}
+
       {avulso ? (
         <footer className="wa-orc-foot">
           <div className="wa-orc-acoes">
             <button type="button" className="wa-btn wa-btn-ghost wa-orc-btnSm" onClick={onFechar}>
               Fechar
+            </button>
+            {/*
+              Sem conversa não há anexo a entregar — o arquivo vai para o computador, e de lá o
+              atendente faz o que precisar (imprimir, anexar num e-mail, mandar por outro canal).
+            */}
+            <button
+              type="button"
+              className="wa-btn wa-btn-ghost wa-orc-btnSm"
+              disabled={pdfIndisponivel || pdfEmCurso}
+              onClick={baixarPdf}
+            >
+              {pdfEmCurso ? "Gerando…" : "Baixar PDF"}
             </button>
           </div>
           <button
@@ -223,13 +340,30 @@ export default function OrcamentoResultado({
               Fechar
             </button>
           </div>
+          {/*
+            Duas saídas, lado a lado, porque são escolhas diferentes do atendente — e não dois
+            passos do mesmo caminho: tem cliente que quer o resumo na conversa (lê no próprio
+            WhatsApp, responde na hora) e tem cliente que quer o papel (encaminha para o chefe,
+            imprime na obra). O PDF é o secundário de contorno; o texto continua sendo a ação
+            principal porque é a que serve ao caso mais comum.
+          */}
+          {typeof onEnviarArquivo === "function" ? (
+            <button
+              type="button"
+              className="wa-btn wa-btn-ghost wa-orc-btnArquivo"
+              disabled={pdfIndisponivel || pdfEmCurso || enviando}
+              onClick={enviarPdf}
+            >
+              {pdfEmCurso ? "Gerando…" : "Enviar PDF"}
+            </button>
+          ) : null}
           <button
             type="button"
             className="wa-btn wa-btn-primary wa-orc-btnPrincipal"
             disabled={envioIndisponivel || enviando || !resumo}
             onClick={() => onEnviarAoCliente?.(resumo)}
           >
-            {enviando ? "Enviando…" : "Enviar ao cliente"}
+            {enviando ? "Enviando…" : "Enviar resumo"}
           </button>
         </footer>
       )}
