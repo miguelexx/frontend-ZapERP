@@ -110,6 +110,30 @@ export function recallAspectRatio(key) {
   return typeof value === "number" && value > 0 ? value : 0;
 }
 
+/**
+ * Proporção que vem NA MENSAGEM: `reply_meta.media_dims` `{ w, h }` gravado pelo backend
+ * (largura × altura que o Whapi manda, ou lida do cabeçalho da foto enviada pelo sistema) — 08/12/2026.
+ *
+ * Causa-raiz do "pulo ao entrar na conversa" (5.ª rodada): sem as dimensões a moldura nascia
+ * quadrada e só tomava a forma da foto ao decodificar, já com a conversa à vista; as bolhas em volta
+ * se mexiam por 1–3s (deslizes de 560–1400ms em fila). Com isto a moldura nasce na forma final no
+ * primeiro paint, sob a máscara de abertura, e o `onLoad` não muda nada (mesma proporção → no-op).
+ * Mensagens antigas (sem `media_dims`) seguem pelo cache local e pelo deslize, como antes.
+ */
+export function aspectRatioFromMessage(msg) {
+  const d = msg && msg.reply_meta && typeof msg.reply_meta === "object" ? msg.reply_meta.media_dims : null;
+  if (!d || typeof d !== "object") return 0;
+  return clampAspectRatio(d.w ?? d.width, d.h ?? d.height);
+}
+
+/**
+ * Proporção para a bolha nascer: a já vista NESTE aparelho (decodificada — vence) ou a que veio
+ * na mensagem. 0 = desconhecida (moldura padrão até decodificar).
+ */
+export function recallMessageAspectRatio(key, msg) {
+  return recallAspectRatio(key) || aspectRatioFromMessage(msg);
+}
+
 export function rememberAspectRatio(key, ratio) {
   if (!key || !(ratio > 0)) return;
   if (cache.has(key)) cache.delete(key);

@@ -66,7 +66,10 @@ export function attachReplyMeta(conversaId, mensagens) {
     const id = m?.id != null ? String(m.id) : null;
     const meta = id ? map[id] : null;
     if (!meta) return m;
-    return { ...m, reply_meta: meta };
+    /* Mantém a largura × altura da mídia que veio do servidor (08/12/2026): sem ela a foto que
+       cita outra mensagem voltava a nascer quadrada e a mudar de altura ao abrir a conversa. */
+    const dims = m?.reply_meta && typeof m.reply_meta === "object" ? m.reply_meta.media_dims : null;
+    return { ...m, reply_meta: dims ? { ...meta, media_dims: dims } : meta };
   });
 }
 

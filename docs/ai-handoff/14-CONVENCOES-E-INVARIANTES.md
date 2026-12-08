@@ -484,6 +484,25 @@ Medido com Playwright + perfil do Chrome num build de produção. Não reintrodu
   os snaps de segurança corrigem); no celular, cenário pesado (lista do servidor com várias fotos
   após cache) ~1 em 36 aberturas com passo de 25–30px. Causa-raiz que resolveria tudo isto:
   largura/altura da mídia na mensagem (backend), ainda não feito.
+- **Abertura sem salto, 5.ª rodada — causa-raiz: largura × altura na mensagem (08/12/2026).**
+  Miguel ainda via "pulos" ao entrar. Os specs passavam pelo contrato de 19/11 (≤24px/frame), mas a
+  sonda mostrava as bolhas ANDANDO por ~4s depois de a conversa aparecer (fotos que decodificam
+  depois mudam a moldura; no celular 31–39 frames com movimento). Correção na origem:
+  1. **Backend grava `reply_meta.media_dims` `{ w, h }`** — Whapi manda `width`/`height` na mídia
+     (image/video/gif/short/sticker); foto/figurinha enviada pelo sistema tem o cabeçalho do arquivo
+     lido (PNG/JPEG c/ EXIF/GIF/WebP). Fotos ANTIGAS em `/uploads` ganham as medidas na hora do
+     `GET /chats/:id` (leitura do cabeçalho, só leitura, cache em memória) — ver backend
+     `helpers/mediaDims.js` e `services/chat/presentation/mediaDimsEnrichment.js`.
+  2. **`aspectRatioFromMessage` / `recallMessageAspectRatio`** (`mediaAspectRatio.js`):
+     `ImageMessage`/`VideoMessage` nascem com `recallAspectRatio(chave) || media_dims`. A proporção
+     já decodificada neste aparelho vence; a da mensagem cobre a 1.ª vez. No `onLoad` a mesma
+     proporção é no-op (`applyAspectRatioVar`) — nenhum deslize, nenhuma remedição.
+  3. `media_dims` NÃO é citação: `hasReply`/`messageHasReplyMeta` olham `name`/`snippet`/`thumb`.
+     `attachReplyMeta` (citação local do localStorage) mantém o `media_dims` do servidor.
+  Regressão: `e2e/thread-open-media-dims.spec.js` (1.ª abertura sem cache, fotos a 1,3–2s): com
+  medidas 0 frames de movimento após revelar (6/6, desktop e celular); sem medidas (referência)
+  8–39 frames até ~4,5s. Continua pelo caminho antigo (deslize): vídeo antigo, foto antiga fora de
+  `/uploads` (R2 da empresa 1 após purga, link externo) e UltraMSG sem arquivo local.
 - **Testes e2e: a 5173 pode estar ocupada por um dev server apontado para a API de PRODUÇÃO**
   (`reuseExistingServer: true` reaproveita-o; os mocks só interceptam `localhost:5000` e o token
   falso toma 401 → loop em `/login`). Rode com um servidor próprio noutra porta e

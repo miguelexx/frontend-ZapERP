@@ -5,7 +5,8 @@ import {
   applyAspectRatioVar,
   clampAspectRatio,
   mediaRatioKey,
-  recallAspectRatio,
+  aspectRatioFromMessage,
+  recallMessageAspectRatio,
   rememberAspectRatio,
 } from "../utils/mediaAspectRatio";
 import MessageCaption from "./MessageCaption";
@@ -37,7 +38,10 @@ export function VideoBubblePreview({ msg, src, onPointerDown, onPointerUp, onCli
   ]);
   // Mesma ideia da foto: a moldura toma a forma real do vídeo (retrato deixa de ser cortado
   // dentro de um 16/9) e a proporção fica em cache para a remontagem na lista virtual.
-  const [ratio, setRatio] = useState(() => recallAspectRatio(ratioKey));
+  /* Largura × altura gravadas na mensagem (backend, 08/12/2026): a moldura nasce na forma final
+     mesmo na 1.ª vez neste aparelho — sem quadrado que muda de altura com a conversa à vista. */
+  const metaRatio = aspectRatioFromMessage(msg);
+  const [ratio, setRatio] = useState(() => recallMessageAspectRatio(ratioKey, msg));
 
   /* Reset do player só quando o ARQUIVO muda. Antes também resetava quando só a chave
      mudava (id chegando depois do envio): `loadedmetadata` não volta a disparar com o mesmo
@@ -48,8 +52,9 @@ export function VideoBubblePreview({ msg, src, onPointerDown, onPointerUp, onCli
     setDurationSec(0);
   }, [src]);
   useEffect(() => {
-    setRatio((prev) => recallAspectRatio(ratioKey) || prev);
-  }, [ratioKey]);
+    setRatio((prev) => recallMessageAspectRatio(ratioKey, msg) || prev);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `msg` muda a cada patch; o que importa é a chave e a proporção gravada
+  }, [ratioKey, metaRatio]);
 
   const handleLoadedMetadata = useCallback((event) => {
     const el = event?.currentTarget;

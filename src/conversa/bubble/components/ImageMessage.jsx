@@ -5,7 +5,8 @@ import {
   applyAspectRatioVar,
   clampAspectRatio,
   mediaRatioKey,
-  recallAspectRatio,
+  aspectRatioFromMessage,
+  recallMessageAspectRatio,
   rememberAspectRatio,
 } from "../utils/mediaAspectRatio";
 import MessageCaption from "./MessageCaption";
@@ -300,14 +301,18 @@ export default function ImageMessage({
   ]);
   // Lembrada de uma montagem anterior: ao rolar de volta, a bolha já nasce na forma da foto
   // em vez de abrir quadrada e "pular" quando o arquivo decodifica.
-  const [ratio, setRatio] = useState(() => recallAspectRatio(ratioKey));
+  /* Largura × altura gravadas na mensagem (backend, 08/12/2026): a moldura nasce na forma final
+     mesmo na 1.ª vez neste aparelho — sem quadrado que muda de altura com a conversa à vista. */
+  const metaRatio = aspectRatioFromMessage(msg);
+  const [ratio, setRatio] = useState(() => recallMessageAspectRatio(ratioKey, msg));
 
   /* `|| prev` (como no vídeo, 16/11): a chave pode mudar sem remontar a bolha (client_temp_id
      chegando com a lista do servidor). Sem cache na chave nova o ratio ia a 0, o React tirava
      `--wa-media-ar` da moldura e a foto voltava a quadrada — sem onLoad novo para corrigir. */
   useEffect(() => {
-    setRatio((prev) => recallAspectRatio(ratioKey) || prev);
-  }, [ratioKey]);
+    setRatio((prev) => recallMessageAspectRatio(ratioKey, msg) || prev);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `msg` muda a cada patch; o que importa é a chave e a proporção gravada
+  }, [ratioKey, metaRatio]);
 
   return (
     <div className="wa-bubble-mediaStack">
