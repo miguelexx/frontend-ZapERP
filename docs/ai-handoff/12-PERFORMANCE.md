@@ -2,6 +2,68 @@
 
 > 2026-08-23 · caminho quente = atendimento. Skill: `.cursor/skills/zaperp-performance/SKILL.md`. Estabilidade e `company_id` > micro-otimização.
 
+## Auditoria geral 11/12/2026 — o que mudou desde 16/11 (medido)
+
+Escopo: tudo que entrou em `src/` entre `c279fd86c` (16/11) e `cefe079ef` (~34k linhas). Três
+revisões independentes (thread/composer · lista/realtime/pontes globais · páginas/CSS) + medição.
+
+**Como medir (repetível):** build de produção com `VITE_API_URL=http://localhost:5000 npx vite build
+--outDir <scratchpad>` (nunca no `dist/`), `vite preview` nessa pasta e Playwright com API simulada
+(120 conversas com status mistos, 160 mensagens com fotos). Perfis: desktop 1440×900 e Pixel 5 com
+`Emulation.setCPUThrottlingRate 4`. Mede tarefas longas, layout-shift, Event Timing e quadros por rAF
+durante: rolar a lista, abrir conversa, rolar a thread, digitar 75 caracteres, trocar 5 conversas. O
+celular 4× **varia muito entre execuções** — compare medianas de ≥4 execuções, nunca uma.
+
+**Desktop: liso** — 0 tarefas longas e p95 de 16,7 ms ao rolar lista/thread e ao digitar; CLS ≈ 0.
+
+**Celular 4× (antes → depois, mediana do total de tarefas longas):** lista ~1,8 s → ~0,75 s;
+thread ~1,0 s → ~0,53 s; digitação ~0,8–1,2 s → ~65 ms (este último é da sessão paralela
+"saltos visuais": aquecimento de glifos de emoji sem disparo automático em `pointer:coarse` e com
+pausa por input recente — ver doc 14).
+
+Corrigido nesta auditoria:
+
+- **`will-change` fixo nos selos/pontos dos cards** (`zap-animations.css` e `chatList.css`:
+  aguardando atendente, em atendimento, aguardando cliente, espera alta). Elemento repetido por
+  linha = uma camada fixa por selo. A/B com CSS injetado mostrou que era a maior parte do custo de
+  rolar a lista; removido só o `will-change`, a animação é a mesma. A regra de 16/11 ("nada de
+  `will-change` fixo em elemento repetido") vale também para a lista.
+- **Faixa "Reaberto pelo cliente" expirando deixava 24 px em branco** na lista virtual
+  (`ChatListRows.jsx`): o estimador reserva a faixa por `Date.now()`, mas nada re-medía quando o
+  aviso vencia sem `chatsFiltrados` mudar. Agora uma contagem por minuto (`avisosNoTempo`) entra nas
+  deps do `virtualizer.measure()` — re-mede só quando um aviso vira.
+- **Painel do cliente (`SidebarCliente`)**: salvar dados/observação e trocar de conversa antes da
+  resposta reidratava o formulário do cliente SEGUINTE com os dados do anterior (salvar de novo
+  gravaria no cadastro errado). `clienteIdAtualRef` barra o `setCliente`/`hydrate` tardio.
+- **Pontes de Ranking e Follow-up** buscavam no 1.º `connect` do handshake (junto com a lista) e de
+  novo aos 4 s. Agora o `connect` só recarrega depois da carga do boot.
+- **Modal de compartilhar/encaminhar** (`DestRow`): até 500 fotos saíam pelo proxy ao abrir;
+  agora `loading="lazy"`.
+- **`rememberAspectRatio`**: proporção igual não reagenda `JSON.stringify` + `localStorage`
+  (linha virtual remontando ao rolar disparava de novo).
+- **Zoom do visualizador**: refs de escala/offset atualizados na hora (wheel/pinça nativos
+  chegam antes do commit e descartavam passos).
+
+Medido e **deixado de propósito** (zona de perigo ou decisão de produto):
+
+- `handleMessagesScroll` (`ConversaView`) ~0,9 s de self-time ao rolar a thread no celular 4× (lê
+  `scrollTop`/`scrollHeight` por evento) e o `schedule` do RO em `ConversaMessageVirtualList` (~0,3
+  s). Sistema de scroll maduro — só mexer com `__zapScroll` e os e2e de estabilidade.
+- `syncTextareaHeight` ~10 ms/tecla no 4× (≈2,5 ms em CPU real) — já otimizado em 16/11.
+- `mediaAspectRatio.measureFrameHeightSlope`: ~8 layouts forçados por foto antiga (sem
+  `media_dims`) ao carregar; só álbum antigo visível. Medir antes de trocar por cálculo analítico.
+- `marcar_conversa_lida` emitido 2× por abertura: intencional (comentário em `conversaStore`).
+- Avisos flutuantes (`.fupa` no alto, `.dsp-avisos` embaixo) ficam FORA do `.wa-shell`, então não
+  leem `--wa-header-h`/`--wa-keyboard-inset`: no celular o de follow-up cobre o cabeçalho da
+  conversa e o do Smart Status ignora o teclado. Corrigir exige publicar as vars no `:root` ou
+  medir em JS — não é ajuste de CSS.
+- Integrações: trocar de aba perde edição não salva do Follow-up sem aviso; CRM portal pinta sem
+  parar (aurora com `blur(70px)` + `backdrop-filter`) e o "Tentar de novo" faz `location.reload()`.
+
+**e2e com falha ANTERIOR (não é regressão):** `unread-minha-fila.spec.js` espera recovery no 1.º
+`connect` simulado, mas desde 29/09 o recovery só roda a partir da 2.ª conexão (`socket.js`) —
+teste desatualizado. `thread-scroll-stability` segue intermitente sob bateria (passa isolado 4/4).
+
 ## Fluxo de mensagens 2026-11-10 — fim do refetch de detalhe por mensagem recebida
 
 Backend: `backend/docs/ai-handoff/41-REFETCH-POR-MENSAGEM-MODO-LEVE-2026-11-10.md` (cadeia completa, testes manuais).

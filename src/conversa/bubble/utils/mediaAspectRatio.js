@@ -136,8 +136,12 @@ export function recallMessageAspectRatio(key, msg) {
 
 export function rememberAspectRatio(key, ratio) {
   if (!key || !(ratio > 0)) return;
+  /* Mesma proporção já guardada (linha virtual remontando dispara o onLoad de novo ao rolar):
+     só renova a posição no LRU, sem agendar outro JSON.stringify + localStorage.setItem. */
+  const known = cache.get(key) === ratio;
   if (cache.has(key)) cache.delete(key);
   cache.set(key, ratio);
+  if (known) return;
   if (cache.size > MAX_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) cache.delete(oldest.value);

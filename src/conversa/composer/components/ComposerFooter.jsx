@@ -114,14 +114,24 @@ export default function ComposerFooter({
     stickerPicker.close,
     "emoji"
   );
+  /* O composer monta JUNTO com a conversa: aquecer logo (rIC com timeout de 5s) caía no meio da
+     abertura de conversa pesada e era a maior parte da "travada" ao entrar (11/12/2026). Agora
+     espera a abertura assentar (6s) e só então pede um momento ocioso de verdade, sem prazo. O
+     passar o rato/focar o botão continua aquecendo na hora. */
   useEffect(() => {
     if (emojiPanelAquecido || typeof window === "undefined") return undefined;
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(aquecerPainelEmoji, { timeout: 5000 });
-      return () => window.cancelIdleCallback?.(id);
-    }
-    const id = window.setTimeout(aquecerPainelEmoji, 2500);
-    return () => window.clearTimeout(id);
+    /* Celular/toque: só aquece no toque/foco do botão (CPU fraca; o aquecimento competia com a
+       digitação e a rolagem). */
+    if (window.matchMedia?.("(pointer: coarse)")?.matches) return undefined;
+    let idleId = null;
+    const t = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === "function") idleId = window.requestIdleCallback(aquecerPainelEmoji);
+      else aquecerPainelEmoji();
+    }, 6000);
+    return () => {
+      window.clearTimeout(t);
+      if (idleId != null) window.cancelIdleCallback?.(idleId);
+    };
   }, []);
   const inputMaxLength = editMode
     ? editMaxLength

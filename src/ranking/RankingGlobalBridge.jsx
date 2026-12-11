@@ -68,9 +68,17 @@ export default function RankingGlobalBridge() {
       if (useRankingStore.getState().resumo?.ativo) useRankingStore.getState().bump();
     };
     // Reconectou: pode ter perdido o anúncio — o resumo traz o último campeão.
-    const onReconnect = () => void carregarResumo();
+    // O 1.º "connect" (handshake do boot) chega antes do timer: ignorado, senão o resumo
+    // saía junto com a lista de conversas e de novo aos 4 s.
+    let bootFeito = false;
+    const onReconnect = () => {
+      if (bootFeito) void carregarResumo();
+    };
 
-    const bootTimer = setTimeout(carregarResumo, ATRASO_BOOT_MS);
+    const bootTimer = setTimeout(() => {
+      bootFeito = true;
+      void carregarResumo();
+    }, ATRASO_BOOT_MS);
 
     let socket = null;
     let tentativas = 0;

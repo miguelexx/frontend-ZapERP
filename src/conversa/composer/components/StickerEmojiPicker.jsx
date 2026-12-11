@@ -68,6 +68,10 @@ export function aquecerGlifosEmoji() {
     left: "-10000px",
     top: "0",
     width: "440px",
+    /* Caixa de layout ISOLADA (11/12/2026): medir o bloco não arrasta o resto da página. */
+    height: "200px",
+    overflow: "hidden",
+    contain: "strict",
     visibility: "hidden",
     pointerEvents: "none",
     fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Segoe UI Symbol", sans-serif',
@@ -76,22 +80,66 @@ export function aquecerGlifosEmoji() {
   });
   document.body.appendChild(bloco);
   let i = 0;
+  /* Digitando/rolando/tocando agora: formar glifos na CPU lenta estourava a folga do rIC e
+     atrasava a tecla seguinte em até ~200ms (medido em Pixel 5 + CPU 4×). Espera 1,5s de calma. */
+  let ultimaEntrada = 0;
+  const marcar = () => { ultimaEntrada = performance.now(); };
+  const EVENTOS = ["keydown", "pointerdown", "wheel", "scroll", "touchstart"];
+  EVENTOS.forEach((ev) => window.addEventListener(ev, marcar, { capture: true, passive: true }));
+  const encerrar = () => {
+    EVENTOS.forEach((ev) => window.removeEventListener(ev, marcar, { capture: true }));
+    bloco.remove();
+  };
+  /*
+   * Só trabalha em ocioso DE VERDADE (11/12/2026). Antes, a 1.ª fatia rodava sempre — inclusive
+   * quando o requestIdleCallback vencia pelo timeout com a thread ocupada — e cada fatia forçava
+   * layout (`offsetHeight`). O aquecimento começa ~quando o composer monta, ou seja, NA ABERTURA da
+   * conversa: com uma conversa pesada a montar, eram ~65 layouts forçados da página inteira no meio
+   * da abertura (perfil com CPU 4×: 2,9s de CPU, tarefa de 701ms, conversa aparecendo 3s depois —
+   * a "travada" ao entrar). Agora: começa 6s depois (ComposerFooter), 1 fatia por janela ociosa
+   * real (sem timeout), nunca com conversa abrindo; sem folga ≥ 8ms, só reagenda.
+   */
   const passo = (deadline) => {
-    let primeiro = true;
-    while (i < lista.length && (primeiro || (deadline?.timeRemaining?.() ?? 0) > 8)) {
-      primeiro = false;
-      const fatia = lista.slice(i, i + 6);
+    const folga = () => (deadline && typeof deadline.timeRemaining === "function" ? deadline.timeRemaining() : 0);
+    // Conversa abrindo (véu ou máscara de abertura — esta cobre também a reabertura pelo cache),
+    // aba em segundo plano ou entrada recente: não disputa a thread, tenta depois.
+    const ocupado =
+      document.visibilityState === "hidden" ||
+      performance.now() - ultimaEntrada < 1500 ||
+      Boolean(document.querySelector(".wa-openVeil.is-active, .wa-messages--opening"));
+    // Uma fatia por janela ociosa: a 1.ª forma de glifo de uma fonte de emoji pode custar dezenas
+    // de ms sozinha (CPU lenta), então nunca encadeia várias na mesma tarefa.
+    if (!ocupado && i < lista.length && !deadline?.didTimeout && folga() > 8) {
+      const fatia = lista.slice(i, i + 3);
       const linha = document.createElement("span");
       // Um emoji por "palavra": é a chave do cache de forma, igual a cada tecla do painel.
       linha.textContent = `${fatia.join(" ")} `;
       bloco.appendChild(linha);
       void bloco.offsetHeight; // forma os glifos AQUI, dentro da janela ociosa
-      i += 6;
+      i += 3;
+      // Só a linha recém-formada interessa: o bloco não cresce (layout de cada passo fica mínimo).
+      if (bloco.childNodes.length > 4) bloco.removeChild(bloco.firstChild);
     }
-    if (i < lista.length) agendarOcioso(passo);
-    else bloco.remove();
+    if (i < lista.length) agendarOciosoReal(passo);
+    else encerrar();
   };
-  agendarOcioso(passo);
+  agendarOciosoReal(passo);
+}
+
+/*
+ * Ocioso sem timeout (o aquecimento pode esperar o tempo que for). Sem requestIdleCallback
+ * (Safari/iOS): espera bem mais e entrega um prazo sintético de 1 fatia por vez.
+ */
+function agendarOciosoReal(fn) {
+  if (typeof window === "undefined") return;
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(fn);
+    return;
+  }
+  window.setTimeout(() => {
+    const fim = performance.now() + 10;
+    fn({ didTimeout: false, timeRemaining: () => Math.max(0, fim - performance.now()) });
+  }, 400);
 }
 
 const stroke = {

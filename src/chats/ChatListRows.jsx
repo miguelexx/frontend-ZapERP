@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useConversaStore } from "../conversa/conversaStore";
 import { useEmpresaStore } from "../auth/empresaStore";
 import { useAuthStore } from "../auth/authStore";
-import { CHAT_LIST_ROW_GAP, estimateChatListRowSize } from "./chatListRowAtendimento";
+import { CHAT_LIST_ROW_GAP, avisoDoCard, estimateChatListRowSize } from "./chatListRowAtendimento";
 import MemoChatRow from "./ChatListRow";
 import { useWhatsappInstancesStore } from "./whatsappInstancesStore";
 import { useWhatsappLabelsStore } from "./whatsappLabelsStore";
@@ -248,6 +248,16 @@ const ChatListRows = memo(function ChatListRows({
   /** `virtualizer.measure()` foi chamado neste commit — posições mudaram sem a lista mudar. */
   const measuredThisCommitRef = useRef(false);
 
+  // A faixa "Reaberto pelo cliente" (+24px no estimador) expira pelo relógio (2 min), sem
+  // `chatsFiltrados` mudar: sem re-medir, a linha perdia a faixa e o espaço ficava em branco
+  // até a próxima mudança da lista. Contar por minuto é barato e só muda quando um aviso vira.
+  const avisosNoTempo = useMemo(() => {
+    let n = 0;
+    for (const c of chatsFiltrados) if (avisoDoCard(c) === "reaberto_cliente") n += 1;
+    return n;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatsFiltrados, minuteTick]);
+
   // Re-medir quando muda o que o estimador lê fora de `chatsFiltrados` (ver comentário do
   // `estimateRowSize`). Pula a montagem: o primeiro cálculo já usa os valores atuais.
   const measureMountedRef = useRef(false);
@@ -267,6 +277,7 @@ const ChatListRows = memo(function ChatListRows({
     waLabelsByConversa,
     modoSimples,
     showWhatsappInstanceUi,
+    avisosNoTempo,
   ]);
 
   /*

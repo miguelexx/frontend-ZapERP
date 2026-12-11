@@ -302,6 +302,13 @@ export default function SidebarCliente({
     const id = conversa?.cliente_id ?? conversa?.cliente?.id ?? null;
     return id != null && id !== "" ? String(id) : null;
   }, [conversa]);
+  // Cliente exibido AGORA — o painel continua aberto ao trocar de conversa, então uma
+  // resposta de salvar que chega depois da troca não pode reidratar o formulário do
+  // cliente seguinte com os dados do anterior (salvaria no cadastro errado).
+  const clienteIdAtualRef = useRef(clienteId);
+  useEffect(() => {
+    clienteIdAtualRef.current = clienteId;
+  }, [clienteId]);
 
   const canEdit = useMemo(() => {
     if (isGroup) return false;
@@ -1111,8 +1118,10 @@ export default function SidebarCliente({
         observacoes,
       };
       const updated = await cfg.atualizarCliente(clienteId, payload);
-      setCliente(updated || { ...(cliente || {}), ...payload, id: clienteId });
-      hydrateFromCliente(updated || { ...(cliente || {}), ...payload, id: clienteId });
+      if (clienteIdAtualRef.current === clienteId) {
+        setCliente(updated || { ...(cliente || {}), ...payload, id: clienteId });
+        hydrateFromCliente(updated || { ...(cliente || {}), ...payload, id: clienteId });
+      }
       const nomeTrim = String(cliNome || "").trim();
       if (nomeTrim && String(nomeTrim) !== String(nomeContatoBase || "").trim()) {
         applyNomeContatoPatch(nomeTrim);
@@ -1212,8 +1221,10 @@ export default function SidebarCliente({
     try {
       const updated = await cfg.atualizarCliente(clienteId, { observacoes });
       const row = updated?.id ? updated : { ...(cliente || {}), observacoes, id: clienteId };
-      setCliente(row);
-      hydrateFromCliente(row);
+      if (clienteIdAtualRef.current === clienteId) {
+        setCliente(row);
+        hydrateFromCliente(row);
+      }
       showToast?.({ type: "success", title: "Observação salva", message: "A nota ficou salva no cadastro do cliente." });
       safeAudit({
         acao: "detalhes_cliente_salvar_observacao",

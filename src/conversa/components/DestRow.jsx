@@ -59,6 +59,10 @@ export function Avatar({ name, foto, size = 44, placeholder = false }) {
           src={getAvatarImageSrc(foto) || foto}
           alt=""
           className="wa-forwardAvatar-img"
+          /* A lista de destinos chega a 500 contatos sem virtualização: sem lazy, todas as
+             fotos saíam pelo proxy ao abrir o modal e enfileiravam a mídia da conversa. */
+          loading="lazy"
+          decoding="async"
           onError={() => setImgError(true)}
         />
       ) : (

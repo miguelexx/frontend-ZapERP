@@ -175,11 +175,16 @@ export default function ZoomableImage({ url, alt, imgRef, sourceMsg, onScaleChan
     }
     const ratio = s / prev;
     const prevOff = offsetRef.current;
-    setScale(s);
-    setOffset({
+    const nextOff = {
       x: cx - (cx - prevOff.x) * ratio,
       y: cy - (cy - prevOff.y) * ratio,
-    });
+    };
+    /* Refs já no valor novo: wheel/pinça nativos chegam várias vezes antes do commit do React
+       e, lendo o valor antigo, descartavam passos do zoom (os efeitos acima continuam valendo). */
+    scaleRef.current = s;
+    offsetRef.current = nextOff;
+    setScale(s);
+    setOffset(nextOff);
   }, []);
 
   const resetZoom = useCallback(() => {

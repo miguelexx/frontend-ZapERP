@@ -42,6 +42,9 @@ export default function FollowupGlobalBridge() {
       }
     };
     const garantir = () => {
+      // Antes da carga do boot (ultima = 0) quem busca é o timer: o 1.º "connect" do
+      // handshake não pode antecipar o GET para junto da lista de conversas.
+      if (!ultima) return;
       if (Date.now() - ultima >= GARANTIA_MS) void carregar();
     };
     const daEmpresa = (p) => Number(p?.company_id) === Number(companyId);

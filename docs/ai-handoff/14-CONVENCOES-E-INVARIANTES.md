@@ -498,6 +498,21 @@ Medido com Playwright + perfil do Chrome num build de produção. Não reintrodu
      já decodificada neste aparelho vence; a da mensagem cobre a 1.ª vez. No `onLoad` a mesma
      proporção é no-op (`applyAspectRatioVar`) — nenhum deslize, nenhuma remedição.
   3. `media_dims` NÃO é citação: `hasReply`/`messageHasReplyMeta` olham `name`/`snippet`/`thumb`.
+- **6.ª rodada — conversa pesada: travada, R2/vídeo sem medidas (11/12/2026).**
+  1. **Travada ao entrar = aquecimento de glifos de emoji** (`aquecerGlifosEmoji`,
+     `StickerEmojiPicker.jsx`). O `ComposerFooter` monta junto com a conversa e pedia o aquecimento
+     num rIC com `timeout: 5000`; a 1.ª fatia rodava sempre, mesmo em timeout, e cada fatia forçava
+     layout. Perfil com CPU 4×: 2,9s de CPU NA abertura, tarefa de 701ms, 36 tarefas longas (sem
+     ele: 5). Agora: começa 6s depois do mount, só em desktop (`pointer: coarse` aquece só no
+     toque/foco do botão), rIC SEM timeout, 1 fatia de 3 emojis por janela ociosa, pausa com véu de
+     abertura ativo, aba oculta ou entrada do usuário (tecla/toque/rolagem) nos últimos 1,5s; bloco
+     com `contain: strict`. **Não voltar a aquecer "logo que o composer monta".**
+  2. Medidas para foto no **R2** (`/media/r2/…`, empresa 1) e para **vídeo** (MP4 `tkhd`) vêm do
+     backend (ver backend doc 25); antes só `/uploads` + foto tinham.
+  3. Reabrir pelo cache com mensagens novas no servidor: as novas entram deslizando ≤18px/frame
+     (`glideThreadToBottom`) — medido, sem salto. Atenção ao montar mock: o "servidor" precisa
+     devolver o MESMO conteúdo para o mesmo id; texto diferente muda a estimativa das linhas acima
+     da tela e produz um salto de ~260px que não existe em produção.
      `attachReplyMeta` (citação local do localStorage) mantém o `media_dims` do servidor.
   Regressão: `e2e/thread-open-media-dims.spec.js` (1.ª abertura sem cache, fotos a 1,3–2s): com
   medidas 0 frames de movimento após revelar (6/6, desktop e celular); sem medidas (referência)

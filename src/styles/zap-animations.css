@@ -123,12 +123,15 @@
 }
 
 /* ---- 1) Aguardando funcionário ---- */
+/* Sem `will-change` fixo nos selos/pontos dos cards (11/12/2026): é elemento repetido em
+   cada linha da lista, e a camada fixa por selo pesava a rolagem. Medido (build de produção,
+   Pixel 5 + CPU 4×): tarefas longas ao rolar a lista caíram de ~1,8 s para ~0,7 s (mediana).
+   A animação é a mesma — o navegador promove sozinho enquanto anima. */
 
 @media (prefers-reduced-motion: no-preference) {
   .zap-badge-aguardando-funcionario,
   .chat-list-status-tech-staff-main.zap-badge-aguardando-funcionario {
     animation: zapStaffSoftGlow 2.4s ease-in-out infinite !important;
-    will-change: box-shadow;
   }
 }
 
@@ -147,7 +150,6 @@
   color: var(--zap-wait-high) !important;
   text-shadow: 0 0 4px rgba(239, 68, 68, 0.45) !important;
   animation: zapDotPulse 1.2s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 /* ---- 2) Em atendimento ---- */
@@ -159,7 +161,6 @@
   justify-content: center;
   color: var(--zap-wait-low) !important;
   animation: zapBreathe 2.5s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 /* ---- 3) Aguardando cliente ---- */
@@ -173,7 +174,6 @@
   ) !important;
   background-size: 200% auto !important;
   animation: zapShimmer 2.5s linear infinite;
-  will-change: background-position;
 }
 
 /* ---- 4) Contador bump ---- */
@@ -200,7 +200,6 @@
 .zap-wait-time[data-wait-level="high"] {
   color: var(--zap-wait-high) !important;
   animation: zapDotPulse 1.5s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 @media (hover: none), (max-width: 640px) {
