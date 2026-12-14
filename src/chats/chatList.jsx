@@ -45,7 +45,7 @@ import "./chatList.flat.css";
 import "./chatList.whatsapp.css";
 import "../styles/zap-animations.css";
 import NovoContatoModal from "./NovoContatoModal";
-import { OPEN_CONVERSA_BY_PHONE_EVENT } from "./openConversaByPhoneBridge";
+import { OPEN_CONVERSA_BY_PHONE_EVENT, consumirAberturaPendente } from "./openConversaByPhoneBridge";
 import { ZAPERP_FOCUS_CHAT_SEARCH_EVENT } from "../atendimento/atendimentoUiEvents";
 import { getDisplayName, pickPreferredAvatarUrl } from "./chatListDisplay";
 import { contactIdentitiesConflict } from "./chatContactIdentity";
@@ -1914,6 +1914,8 @@ export default function ChatList() {
     async function onOpenByPhone(event) {
       const telefone = event?.detail?.telefone;
       if (!telefone) return;
+      // Este ouvinte atendeu: o pedido do deep link (se era ele) não fica pendurado.
+      consumirAberturaPendente();
       if (openByPhoneBusyRef.current) return;
       openByPhoneBusyRef.current = true;
       try {
@@ -1952,6 +1954,9 @@ export default function ChatList() {
       }
     }
     window.addEventListener(OPEN_CONVERSA_BY_PHONE_EVENT, onOpenByPhone);
+    // Link do CRM (`/atendimento?telefone=`) que chegou antes de a lista montar.
+    const pendente = consumirAberturaPendente();
+    if (pendente) onOpenByPhone({ detail: { telefone: pendente } });
     return () => window.removeEventListener(OPEN_CONVERSA_BY_PHONE_EVENT, onOpenByPhone);
   }, [addChat, carregarConversa, setUnread, showToast, isMobileLayout]);
 

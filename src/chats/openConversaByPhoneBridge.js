@@ -35,6 +35,30 @@ export function toBrPhoneDigitsIfValid(raw) {
 }
 
 /**
+ * Pedido que chegou antes de o ChatList montar (ex.: link `/atendimento?telefone=` vindo do
+ * CRM, com a lista ainda carregando em lazy). O ChatList consome ao registrar o ouvinte.
+ */
+let aberturaPendente = null;
+
+/** Pede a abertura e guarda o pedido até alguém ouvir. Usado pelo deep link do CRM. */
+export function agendarAberturaPorTelefone(raw) {
+  const telefone = toBrPhoneDigitsIfValid(raw);
+  if (!telefone) return false;
+  aberturaPendente = telefone;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(OPEN_CONVERSA_BY_PHONE_EVENT, { detail: { telefone } }));
+  }
+  return true;
+}
+
+/** Devolve (e limpa) o pedido pendente, se houver. */
+export function consumirAberturaPendente() {
+  const telefone = aberturaPendente;
+  aberturaPendente = null;
+  return telefone;
+}
+
+/**
  * Pede a abertura da conversa desse telefone. Aceita o texto cru clicado; só dispara
  * quando o número é plausível.
  * @param {string} raw

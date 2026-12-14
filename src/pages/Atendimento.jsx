@@ -11,6 +11,7 @@ import { useMatchMedia } from "../hooks/useMatchMedia";
 import { WA_ATENDIMENTO_CHAT_HISTORY_KEY } from "../atendimento/atendimentoMobileHistory";
 import { depoisDoVoltarEmVoo, haVoltarEmVoo } from "../atendimento/useMobileOverlayBack";
 import AtendimentoEmptyState from "../atendimento/AtendimentoEmptyState";
+import { agendarAberturaPorTelefone } from "../chats/openConversaByPhoneBridge";
 
 const ChatList = lazy(() => import("../chats/chatList"));
 const ConversaView = lazy(() => import("../conversa/ConversaView"));
@@ -103,6 +104,18 @@ export default function Atendimento() {
       navigate({ pathname: "/atendimento", search: "" }, { replace: true });
     }
   }, [searchParams, carregarConversa, navigate]);
+
+  /*
+   * Deep link do CRM Avançado: `/atendimento?telefone=5534999998888` abre (ou cria) a conversa
+   * desse número pelo mesmo caminho do telefone clicável no balão. Limpa a URL com `replace`
+   * para o «voltar» não reabrir.
+   */
+  useEffect(() => {
+    const telefone = searchParams.get("telefone");
+    if (!telefone) return;
+    agendarAberturaPorTelefone(telefone);
+    navigate({ pathname: "/atendimento", search: "" }, { replace: true });
+  }, [searchParams, navigate]);
 
   /**
    * Empilha um nível no histórico ao abrir conversa no celular: o «voltar» do aparelho

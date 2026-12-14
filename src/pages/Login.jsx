@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import { useAuthStore } from "../auth/authStore"
 import { getApiBaseUrl } from "../api/baseUrl"
 
@@ -13,6 +13,12 @@ function readLastEmail() {
 
 export default function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
+  // Link do CRM (`/atendimento?telefone=`) aberto sem sessão: depois do login, segue para ele.
+  const destino =
+    location.pathname.replace(/\/+$/, "") === "/atendimento" && /[?&]telefone=/.test(location.search)
+      ? `/atendimento${location.search}`
+      : "/atendimento"
   const login = useAuthStore((s) => s.login)
   const loading = useAuthStore((s) => s.loading)
   const token = useAuthStore((s) => s.token)
@@ -23,9 +29,9 @@ export default function Login() {
 
   useEffect(() => {
     if (token) {
-      navigate("/atendimento", { replace: true })
+      navigate(destino, { replace: true })
     }
-  }, [token, navigate])
+  }, [token, navigate, destino])
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -33,7 +39,7 @@ export default function Login() {
 
     try {
       await login(email.trim(), senha)
-      navigate("/atendimento", { replace: true })
+      navigate(destino, { replace: true })
     } catch (err) {
       const status = err?.response?.status
       const msg =
